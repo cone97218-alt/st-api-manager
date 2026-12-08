@@ -11,18 +11,27 @@ function boot() {
     if (booting) return;
     booting = true;
 
+    console.info('[ST-API] 启动 ' + APP.version + ' #' + (typeof BUILD_HASH === 'string' ? BUILD_HASH : ''));
     injectStyles();
     installMeter();
 
     waitFor(function () { return !!nativeApiRoot(); }, 30000, 150).then(function (ready) {
         booting = false;
         if (!ready) {
-            console.error('[ST-API] 未找到酒馆 API 设置区，脚本未启用');
+            console.error('[ST-API] 未找到 #rm_api_block，脚本未启用');
+            toast('未找到酒馆 API 设置区，脚本未生效', 'error');
             return;
         }
         try {
-            if (getState().settings.uiEnabled) mountPanel();
-            else revealNativeSettings();
+            if (getState().settings.uiEnabled) {
+                const mounted = mountPanel();
+                if (!mounted) {
+                    console.error('[ST-API] 面板挂载失败，已还原原生界面');
+                    toast('API 管理器挂载失败，请查看控制台', 'error');
+                }
+            } else {
+                revealNativeSettings();
+            }
             ensureActiveChannelApplied();
             watchDrawer();
             watchNativeChildren();
@@ -30,8 +39,10 @@ function boot() {
         } catch (e) {
             console.error('[ST-API] 初始化界面失败', e);
             revealNativeSettings();
+            toast('API 管理器初始化出错，请查看控制台', 'error');
         }
         exposeAPI();
+        console.info('[ST-API] 就绪，面板=' + !!$('#' + APP.PANEL_ID));
     });
 }
 
@@ -180,6 +191,32 @@ function exposeAPI() {
             const listener = function (event) { handler(event.detail); };
             hostDoc().addEventListener('stam:' + name, listener);
             return function () { hostDoc().removeEventListener('stam:' + name, listener); };
+        },
+
+        /** 排查用：把当前状态打印到控制台并返回 */
+        diagnose: function () {
+            const root = nativeApiRoot();
+            const panel = root && root.querySelector('#' + APP.PANEL_ID);
+            const info = {
+                version: APP.version,
+                build: typeof BUILD_HASH === 'string' ? BUILD_HASH : '',
+                hostIsParent: hostWin() !== window,
+                hasContext: !!ctx(),
+                rootFound: !!root,
+                panelMounted: !!panel,
+                drawerOpen: isDrawerOpen(),
+                uiEnabled: getState().settings.uiEnabled,
+                channels: getChannels().length,
+                nativeChildren: root ? Array.prototype.slice.call(root.children).map(function (node) {
+                    return {
+                        id: node.id || '(no-id)',
+                        cls: String(node.className || '').slice(0, 60),
+                        hidden: node.classList.contains(NATIVE_LOCK_CLASS),
+                    };
+                }) : [],
+            };
+            console.log('[ST-API] diagnose', info);
+            return info;
         },
     };
     win.STAPIManager = api;

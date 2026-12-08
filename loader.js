@@ -83,46 +83,59 @@
         });
     }
 
-    function raceFirst(urls, timeoutMs) {
-        return new Promise(function (resolve, reject) {
-            var left = urls.length;
-            var errs = [];
-            if (!left) { reject(new Error('no-url')); return; }
-            urls.forEach(function (u) {
-                fetchText(u, timeoutMs).then(resolve, function (e) {
-                    errs.push(e && e.message);
-                    left--;
-                    if (left === 0) reject(new Error(errs.join(' | ')));
-                });
-            });
-        });
-    }
-
     function sha() {
         return fetchText('https://api.github.com/repos/' + REPO + '/commits/' + BRANCH, 4000)
             .then(function (t) { return JSON.parse(t).sha || ''; })
             .catch(function () { return ''; });
     }
 
-    function src(shaValue) {
+    // 同一文件的多源地址：优先 SHA 固定（绕过 CDN 分支缓存），再按分支 + 时间戳
+    function urlsFor(file, shaValue, stamp) {
+        var q = '?t=' + stamp;
         var list = [];
         if (shaValue) {
-            list.push('https://fastly.jsdelivr.net/gh/' + REPO + '@' + shaValue + '/' + BUNDLE_PATH);
-            list.push('https://cdn.jsdelivr.net/gh/' + REPO + '@' + shaValue + '/' + BUNDLE_PATH);
+            list.push('https://fastly.jsdelivr.net/gh/' + REPO + '@' + shaValue + '/' + file);
+            list.push('https://gcore.jsdelivr.net/gh/' + REPO + '@' + shaValue + '/' + file);
+            list.push('https://cdn.jsdelivr.net/gh/' + REPO + '@' + shaValue + '/' + file);
         }
-        list.push('https://raw.githubusercontent.com/' + REPO + '/' + BRANCH + '/' + BUNDLE_PATH + '?t=' + Date.now());
+        list.push('https://raw.githubusercontent.com/' + REPO + '/' + BRANCH + '/' + file + q);
+        list.push('https://cdn.statically.io/gh/' + REPO + '/' + BRANCH + '/' + file + q);
+        list.push('https://raw.githack.com/' + REPO + '/' + BRANCH + '/' + file + q);
+        list.push('https://cdn.jsdelivr.net/gh/' + REPO + '@' + BRANCH + '/' + file + q);
         return list;
     }
 
-    function vSrc(shaValue) {
-        var t = '?t=' + Date.now();
-        var list = [];
-        if (shaValue) {
-            list.push('https://fastly.jsdelivr.net/gh/' + REPO + '@' + shaValue + '/' + VERSION_PATH);
-            list.push('https://cdn.jsdelivr.net/gh/' + REPO + '@' + shaValue + '/' + VERSION_PATH);
-        }
-        list.push('https://raw.githubusercontent.com/' + REPO + '/' + BRANCH + '/' + VERSION_PATH + t);
-        return list;
+    // 顺序尝试，返回第一个通过校验的响应（避免拿到 CDN 的旧缓存）
+    function firstValid(urls, timeoutMs, validate) {
+        return new Promise(function (resolve, reject) {
+            var index = 0;
+            var errors = [];
+            function next() {
+                if (index >= urls.length) {
+                    reject(new Error(errors.join(' | ') || 'all-sources-failed'));
+                    return;
+                }
+                var url = urls[index++];
+                fetchText(url, timeoutMs).then(function (text) {
+                    var ok = false;
+                    try { ok = validate(text); } catch (e) { ok = false; }
+                    if (ok) resolve({ text: text, url: url });
+                    else { errors.push('stale@' + url); next(); }
+                }, function (err) {
+                    errors.push(((err && err.message) || 'error') + '@' + url);
+                    next();
+                });
+            }
+            next();
+        });
+    }
+
+    // 让 jsDelivr 主动刷新分支缓存（不阻塞主流程）
+    function purgeBranchCache() {
+        try {
+            fetchText('https://purge.jsdelivr.net/gh/' + REPO + '@' + BRANCH + '/' + BUNDLE_PATH, 3000)
+                .catch(function () { });
+        } catch (e) { }
     }
 
     function run(code) {
@@ -136,24 +149,41 @@
     function check(force) {
         if (busy) return Promise.resolve({ status: 'busy' });
         busy = true;
+        var stamp = Date.now();
+
         return readCache().then(function (cached) {
             return sha().then(function (s) {
-                return raceFirst(vSrc(s), 8000).then(function (raw) {
-                    var meta = JSON.parse(raw);
+                return firstValid(urlsFor(VERSION_PATH, s, stamp), 8000, function (text) {
+                    try { return !!JSON.parse(text).buildHash; } catch (e) { return false; }
+                }).then(function (hit) {
+                    var meta = JSON.parse(hit.text);
                     var remote = String(meta.buildHash || '');
                     var localHash = (cached && cached.hash) || '';
+
                     if (!force && remote && remote === localHash) {
-                        return { status: 'up-to-date', hash: remote };
+                        return { status: 'up-to-date', hash: remote, source: hit.url };
                     }
-                    return raceFirst(src(s), 12000).then(function (code) {
-                        if (!code || code.length < 500 || code.indexOf('ST API Manager') === -1) {
-                            throw new Error('远端脚本校验失败');
-                        }
-                        run(code);
-                        return writeCache(code, remote).then(function () {
-                            return { status: 'updated', hash: remote };
+
+                    // 校验脚本确实是对应构建：版本号必须出现在脚本内容里
+                    function validator(code) {
+                        if (!code || code.length < 500) return false;
+                        if (code.indexOf('ST API Manager') === -1) return false;
+                        return remote ? code.indexOf(remote) !== -1 : true;
+                    }
+
+                    return firstValid(urlsFor(BUNDLE_PATH, s, stamp), 12000, validator)
+                        .catch(function (err) {
+                            console.warn('[ST-API] 首轮拉取失败，刷新 CDN 缓存后重试:', err && err.message);
+                            purgeBranchCache();
+                            return firstValid(urlsFor(BUNDLE_PATH, '', Date.now()), 12000, validator);
+                        })
+                        .then(function (bundleHit) {
+                            run(bundleHit.text);
+                            return writeCache(bundleHit.text, remote).then(function () {
+                                console.info('[ST-API] 已更新到 ' + (remote || 'latest') + ' ← ' + bundleHit.url);
+                                return { status: 'updated', hash: remote, source: bundleHit.url };
+                            });
                         });
-                    });
                 });
             });
         }).catch(function (err) {

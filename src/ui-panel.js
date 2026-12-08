@@ -27,6 +27,11 @@ function mountPanel() {
     const root = nativeApiRoot();
     if (!root) return false;
     let panel = root.querySelector('#' + APP.PANEL_ID);
+    // 旧版本残留的面板结构对不上，直接重建，避免缺节点导致渲染中断
+    if (panel && !panel.querySelector('[data-role="body"]')) {
+        panel.parentNode.removeChild(panel);
+        panel = null;
+    }
     if (!panel) {
         panel = buildSkeleton();
         root.insertBefore(panel, root.firstChild);
@@ -38,9 +43,17 @@ function mountPanel() {
         sub: panel.querySelector('[data-role="sub"]'),
         body: panel.querySelector('[data-role="body"]'),
     };
+    if (!els.body) {
+        // 结构异常：还原原生界面，绝不留下半截面板
+        if (panel.parentNode) panel.parentNode.removeChild(panel);
+        els = null;
+        ui.mounted = false;
+        revealNativeSettings();
+        return false;
+    }
     ui.mounted = true;
     hideNativeSettings();
-    renderAll();
+    renderAll(true);
     return true;
 }
 
@@ -157,23 +170,24 @@ function syncTabs() {
 
 /* ---------------- 渲染 ---------------- */
 
-function renderAll() {
+function renderAll(force) {
     if (!ui.mounted || !els) return;
     patchHeader();
-    renderBody();
+    renderBody(force);
     syncTabs();
     ui.dirty = false;
 }
 
 function renderPanel() {
-    renderAll();
+    renderAll(true);
 }
 
 function patchHeader() {
-    if (!els) return;
+    if (!els || !els.dot || !els.title) return;
     const channel = getActiveChannel();
     els.dot.className = 'stam-dot ' + (channel ? statusClass(channel) : '');
     els.title.textContent = channel ? channel.name : 'API 管理器';
+    if (!els.sub) return;
     if (!channel) {
         els.sub.textContent = '尚未配置渠道';
         return;
@@ -192,10 +206,15 @@ function statusClass(channel) {
     return '';
 }
 
-function renderBody() {
-    if (!els) return;
+/**
+ * 渲染当前页签。
+ * @param {boolean} force 为 true 时忽略「抽屉是否打开」，用于首次挂载，
+ *   避免抽屉开关事件没抓到时留下一个空面板。
+ */
+function renderBody(force) {
+    if (!els || !els.body) return;
     const body = els.body;
-    if (!isDrawerOpen()) {
+    if (!force && !isDrawerOpen()) {
         ui.dirty = true;
         return;
     }

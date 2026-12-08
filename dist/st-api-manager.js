@@ -1,8 +1,8 @@
-/* ST API Manager | build f0558e8188 | 2026-12-08T05:30:55.272Z */
+/* ST API Manager | build edc7e6a234 | 2026-12-08T06:11:44.305Z */
 (function () {
 'use strict';
-const BUILD_HASH = "f0558e8188";
-const BUILD_TIME = "2026-12-08T05:30:55.272Z";
+const BUILD_HASH = "edc7e6a234";
+const BUILD_TIME = "2026-12-08T06:11:44.305Z";
 // ===== MODULE: constants.js =====
 /* ============================================================
  * 常量与供应商元数据
@@ -13,7 +13,7 @@ const APP = {
     id: 'st-api-manager',
     name: 'API 管理器',
     short: 'API',
-    version: '1.1.0',
+    version: '1.1.1',
     // 本地存储键
     LS_STATE: 'st_api_manager_state_v1',
     LS_MIGRATED: 'st_api_manager_migrated_v1',
@@ -1801,6 +1801,11 @@ function mountPanel() {
     const root = nativeApiRoot();
     if (!root) return false;
     let panel = root.querySelector('#' + APP.PANEL_ID);
+    // 旧版本残留的面板结构对不上，直接重建，避免缺节点导致渲染中断
+    if (panel && !panel.querySelector('[data-role="body"]')) {
+        panel.parentNode.removeChild(panel);
+        panel = null;
+    }
     if (!panel) {
         panel = buildSkeleton();
         root.insertBefore(panel, root.firstChild);
@@ -1812,9 +1817,17 @@ function mountPanel() {
         sub: panel.querySelector('[data-role="sub"]'),
         body: panel.querySelector('[data-role="body"]'),
     };
+    if (!els.body) {
+        // 结构异常：还原原生界面，绝不留下半截面板
+        if (panel.parentNode) panel.parentNode.removeChild(panel);
+        els = null;
+        ui.mounted = false;
+        revealNativeSettings();
+        return false;
+    }
     ui.mounted = true;
     hideNativeSettings();
-    renderAll();
+    renderAll(true);
     return true;
 }
 
@@ -1931,23 +1944,24 @@ function syncTabs() {
 
 /* ---------------- 渲染 ---------------- */
 
-function renderAll() {
+function renderAll(force) {
     if (!ui.mounted || !els) return;
     patchHeader();
-    renderBody();
+    renderBody(force);
     syncTabs();
     ui.dirty = false;
 }
 
 function renderPanel() {
-    renderAll();
+    renderAll(true);
 }
 
 function patchHeader() {
-    if (!els) return;
+    if (!els || !els.dot || !els.title) return;
     const channel = getActiveChannel();
     els.dot.className = 'stam-dot ' + (channel ? statusClass(channel) : '');
     els.title.textContent = channel ? channel.name : 'API 管理器';
+    if (!els.sub) return;
     if (!channel) {
         els.sub.textContent = '尚未配置渠道';
         return;
@@ -1966,10 +1980,15 @@ function statusClass(channel) {
     return '';
 }
 
-function renderBody() {
-    if (!els) return;
+/**
+ * 渲染当前页签。
+ * @param {boolean} force 为 true 时忽略「抽屉是否打开」，用于首次挂载，
+ *   避免抽屉开关事件没抓到时留下一个空面板。
+ */
+function renderBody(force) {
+    if (!els || !els.body) return;
     const body = els.body;
-    if (!isDrawerOpen()) {
+    if (!force && !isDrawerOpen()) {
         ui.dirty = true;
         return;
     }
@@ -2801,18 +2820,27 @@ function boot() {
     if (booting) return;
     booting = true;
 
+    console.info('[ST-API] 启动 ' + APP.version + ' #' + (typeof BUILD_HASH === 'string' ? BUILD_HASH : ''));
     injectStyles();
     installMeter();
 
     waitFor(function () { return !!nativeApiRoot(); }, 30000, 150).then(function (ready) {
         booting = false;
         if (!ready) {
-            console.error('[ST-API] 未找到酒馆 API 设置区，脚本未启用');
+            console.error('[ST-API] 未找到 #rm_api_block，脚本未启用');
+            toast('未找到酒馆 API 设置区，脚本未生效', 'error');
             return;
         }
         try {
-            if (getState().settings.uiEnabled) mountPanel();
-            else revealNativeSettings();
+            if (getState().settings.uiEnabled) {
+                const mounted = mountPanel();
+                if (!mounted) {
+                    console.error('[ST-API] 面板挂载失败，已还原原生界面');
+                    toast('API 管理器挂载失败，请查看控制台', 'error');
+                }
+            } else {
+                revealNativeSettings();
+            }
             ensureActiveChannelApplied();
             watchDrawer();
             watchNativeChildren();
@@ -2820,8 +2848,10 @@ function boot() {
         } catch (e) {
             console.error('[ST-API] 初始化界面失败', e);
             revealNativeSettings();
+            toast('API 管理器初始化出错，请查看控制台', 'error');
         }
         exposeAPI();
+        console.info('[ST-API] 就绪，面板=' + !!$('#' + APP.PANEL_ID));
     });
 }
 
@@ -2970,6 +3000,32 @@ function exposeAPI() {
             const listener = function (event) { handler(event.detail); };
             hostDoc().addEventListener('stam:' + name, listener);
             return function () { hostDoc().removeEventListener('stam:' + name, listener); };
+        },
+
+        /** 排查用：把当前状态打印到控制台并返回 */
+        diagnose: function () {
+            const root = nativeApiRoot();
+            const panel = root && root.querySelector('#' + APP.PANEL_ID);
+            const info = {
+                version: APP.version,
+                build: typeof BUILD_HASH === 'string' ? BUILD_HASH : '',
+                hostIsParent: hostWin() !== window,
+                hasContext: !!ctx(),
+                rootFound: !!root,
+                panelMounted: !!panel,
+                drawerOpen: isDrawerOpen(),
+                uiEnabled: getState().settings.uiEnabled,
+                channels: getChannels().length,
+                nativeChildren: root ? Array.prototype.slice.call(root.children).map(function (node) {
+                    return {
+                        id: node.id || '(no-id)',
+                        cls: String(node.className || '').slice(0, 60),
+                        hidden: node.classList.contains(NATIVE_LOCK_CLASS),
+                    };
+                }) : [],
+            };
+            console.log('[ST-API] diagnose', info);
+            return info;
         },
     };
     win.STAPIManager = api;

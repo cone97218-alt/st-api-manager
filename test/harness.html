@@ -145,6 +145,24 @@ window.fetch = async function (url, init) {
       eq(root.firstElementChild.id, 'stam-panel');
     });
 
+    check('抽屉关闭时挂载也必须有内容', () => {
+      root.classList.remove('openDrawer');
+      api.remount();
+      const target = doc.getElementById('stam-panel');
+      assert(!!target, '没有面板');
+      assert(target.querySelectorAll('.stam-body > *').length > 0, '面板为空');
+      root.classList.add('openDrawer');
+    });
+
+    check('旧结构残留会被重建', () => {
+      const old = doc.getElementById('stam-panel');
+      const stale = doc.createElement('div');
+      stale.id = 'stam-panel';
+      old.parentNode.replaceChild(stale, old);
+      api.remount();
+      assert(!!doc.querySelector('#stam-panel [data-role="body"]'), '没有重建骨架');
+    });
+
     check('原生所有区块都被隐藏（含连接配置/自动连接/查看密钥）', () => {
       ['title_api', 'connection-profiles-block', 'auto-connect-checkbox', 'viewSecrets'].forEach((id) => {
         const node = doc.getElementById(id);
