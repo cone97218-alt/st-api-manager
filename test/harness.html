@@ -234,6 +234,14 @@ window.fetch = async function (url, init) {
       assert(root.querySelector('.flex-container').classList.contains('stam-native-hidden'), '原生没重新隐藏');
     });
 
+    check('界面优化关掉后仍能用 show() 恢复', () => {
+      api.setUiEnabled(false);
+      assert(!doc.getElementById('stam-panel'), '没有关掉');
+      const res = api.show();
+      assert(res.ok, 'show 失败：' + res.error);
+      assert(!!doc.getElementById('stam-panel'), 'show 没有挂载面板');
+    });
+
     // ---- 统计：只读旁路 ----
     const genUrl = '/api/backends/chat-completions/generate';
     let calls = 0;

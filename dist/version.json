@@ -1,6 +1,6 @@
 {
-  "version": "1.1.1",
-  "buildHash": "edc7e6a234",
-  "buildTime": "2026-12-08T06:11:44.305Z",
+  "version": "1.1.2",
+  "buildHash": "86311537d1",
+  "buildTime": "2026-12-08T06:21:41.911Z",
   "bundle": "dist/st-api-manager.js"
 }

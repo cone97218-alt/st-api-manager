@@ -26,6 +26,8 @@ function normalizeState(raw) {
         settings[key] = raw.settings && raw.settings[key] !== undefined ? raw.settings[key] : base.settings[key];
     }
     out.settings = settings;
+    // v3 迁移：旧版本可能把「界面优化」关掉且界面上没有回路，这里强制重新接管一次
+    if ((Number(raw.version) || 0) < 3) settings.uiEnabled = true;
     out.stats = Object.assign(base.stats, raw.stats || {});
     out.prices = Object.assign({}, raw.prices || {});
     out.channels = Array.isArray(raw.channels) ? raw.channels.map(normalizeChannel).filter(Boolean) : [];

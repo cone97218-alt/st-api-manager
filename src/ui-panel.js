@@ -3,7 +3,7 @@
  * 结构只建一次，之后只做局部更新；抽屉没打开时不做任何 DOM 工作。
  * ============================================================ */
 
-const ui = { tab: 'channels', mounted: false, dirty: true, busy: '', frame: 0 };
+const ui = { tab: 'channels', mounted: false, dirty: true, busy: '', frame: 0, lastError: '' };
 let els = null;
 
 function raf(fn) {
@@ -24,37 +24,58 @@ function isDrawerOpen() {
 /* ---------------- 挂载 ---------------- */
 
 function mountPanel() {
-    const root = nativeApiRoot();
-    if (!root) return false;
-    let panel = root.querySelector('#' + APP.PANEL_ID);
-    // 旧版本残留的面板结构对不上，直接重建，避免缺节点导致渲染中断
-    if (panel && !panel.querySelector('[data-role="body"]')) {
-        panel.parentNode.removeChild(panel);
-        panel = null;
-    }
-    if (!panel) {
-        panel = buildSkeleton();
-        root.insertBefore(panel, root.firstChild);
-    }
-    els = {
-        root: panel,
-        dot: panel.querySelector('[data-role="dot"]'),
-        title: panel.querySelector('[data-role="title"]'),
-        sub: panel.querySelector('[data-role="sub"]'),
-        body: panel.querySelector('[data-role="body"]'),
-    };
-    if (!els.body) {
-        // 结构异常：还原原生界面，绝不留下半截面板
-        if (panel.parentNode) panel.parentNode.removeChild(panel);
-        els = null;
-        ui.mounted = false;
+    try {
+        const root = nativeApiRoot();
+        if (!root) {
+            ui.lastError = '找不到 #rm_api_block';
+            return false;
+        }
+        let panel = root.querySelector('#' + APP.PANEL_ID);
+        // 旧版本残留的面板结构对不上，直接重建，避免缺节点导致渲染中断
+        if (panel && !panel.querySelector('[data-role="body"]')) {
+            panel.parentNode.removeChild(panel);
+            panel = null;
+        }
+        if (!panel) {
+            panel = buildSkeleton();
+            root.insertBefore(panel, root.firstChild);
+        }
+        els = {
+            root: panel,
+            dot: panel.querySelector('[data-role="dot"]'),
+            title: panel.querySelector('[data-role="title"]'),
+            sub: panel.querySelector('[data-role="sub"]'),
+            body: panel.querySelector('[data-role="body"]'),
+        };
+        if (!els.body) {
+            ui.lastError = '面板骨架缺少 body 节点';
+            if (panel.parentNode) panel.parentNode.removeChild(panel);
+            els = null;
+            ui.mounted = false;
+            revealNativeSettings();
+            return false;
+        }
+        ui.mounted = true;
+        ui.lastError = '';
+        hideNativeSettings();
+        try {
+            renderAll(true);
+        } catch (err) {
+            // 渲染出错也要留住面板，并把原因写进面板里，方便用户截图反馈
+            ui.lastError = (err && err.message) || String(err);
+            console.error('[ST-API] 渲染失败', err);
+            try {
+                els.body.textContent = '';
+                els.body.appendChild(el('div', { class: 'stam-empty', text: '渲染出错：' + ui.lastError }));
+            } catch (e) { }
+        }
+        return true;
+    } catch (err) {
+        ui.lastError = (err && err.message) || String(err);
+        console.error('[ST-API] 挂载失败', err);
         revealNativeSettings();
         return false;
     }
-    ui.mounted = true;
-    hideNativeSettings();
-    renderAll(true);
-    return true;
 }
 
 function unmountPanel() {
@@ -68,44 +89,29 @@ function unmountPanel() {
 }
 
 function buildSkeleton() {
+    // 静态模板：不含任何用户数据，几乎不会抛异常
     const panel = el('div', { id: APP.PANEL_ID, class: 'stam-panel' });
-    panel.appendChild(el('div', { class: 'stam-hd' }, [
-        el('span', { class: 'stam-dot', dataset: { role: 'dot' } }),
-        el('div', { class: 'stam-hd-main' }, [
-            el('div', { class: 'stam-hd-title', dataset: { role: 'title' }, text: 'API 管理器' }),
-            el('div', { class: 'stam-hd-sub', dataset: { role: 'sub' } }),
-        ]),
-        el('div', { class: 'stam-hd-actions' }, [
-            iconButton('plug', '测试当前渠道', 'test'),
-            iconButton('plus', '新建渠道', 'new', true),
-        ]),
-    ]));
-    panel.appendChild(el('div', { class: 'stam-tabs' }, [
-        tabButton('channels', '渠道'),
-        tabButton('usage', '用量'),
-        tabButton('settings', '设置'),
-    ]));
-    panel.appendChild(el('div', { class: 'stam-body', dataset: { role: 'body' } }));
+    panel.innerHTML = [
+        '<div class="stam-hd">',
+        '  <span class="stam-dot" data-role="dot"></span>',
+        '  <div class="stam-hd-main">',
+        '    <div class="stam-hd-title" data-role="title">API 管理器</div>',
+        '    <div class="stam-hd-sub" data-role="sub"></div>',
+        '  </div>',
+        '  <div class="stam-hd-actions">',
+        '    <button type="button" class="stam-icon" title="测试当前渠道" data-action="test"><i class="fa-solid fa-plug"></i></button>',
+        '    <button type="button" class="stam-icon stam-accent" title="新建渠道" data-action="new"><i class="fa-solid fa-plus"></i></button>',
+        '  </div>',
+        '</div>',
+        '<div class="stam-tabs">',
+        '  <button type="button" class="stam-tab on" data-action="tab" data-tab="channels">渠道</button>',
+        '  <button type="button" class="stam-tab" data-action="tab" data-tab="usage">用量</button>',
+        '  <button type="button" class="stam-tab" data-action="tab" data-tab="settings">设置</button>',
+        '</div>',
+        '<div class="stam-body" data-role="body"></div>',
+    ].join('');
     panel.addEventListener('click', onPanelClick);
     return panel;
-}
-
-function iconButton(icon, title, action, accent) {
-    return el('button', {
-        class: 'stam-icon' + (accent ? ' stam-accent' : ''),
-        title: title,
-        dataset: { action: action },
-        type: 'button',
-    }, [el('i', { class: 'fa-solid fa-' + icon })]);
-}
-
-function tabButton(tab, label) {
-    return el('button', {
-        class: 'stam-tab' + (ui.tab === tab ? ' on' : ''),
-        dataset: { action: 'tab', tab: tab },
-        type: 'button',
-        text: label,
-    });
 }
 
 /* ---------------- 事件 ---------------- */

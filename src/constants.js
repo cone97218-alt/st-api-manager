@@ -7,7 +7,7 @@ const APP = {
     id: 'st-api-manager',
     name: 'API 管理器',
     short: 'API',
-    version: '1.1.1',
+    version: '1.1.2',
     // 本地存储键
     LS_STATE: 'st_api_manager_state_v1',
     LS_MIGRATED: 'st_api_manager_migrated_v1',
@@ -185,7 +185,7 @@ const DEFAULT_PRICES = {
 };
 
 const DEFAULT_STATE = {
-    version: 2,
+    version: 3,
     channels: [],
     activeChannelId: '',
     settings: {

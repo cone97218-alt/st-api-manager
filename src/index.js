@@ -105,7 +105,7 @@ function watchNativeChildren() {
     nativeObserver.observe(root, { childList: true });
 }
 
-/** 魔棒菜单入口 */
+/** 魔棒菜单入口：也是「界面优化被关掉后」唯一的回路 */
 function addWandMenuItem() {
     const doc = hostDoc();
     const menu = doc.getElementById('extensionsMenu');
@@ -115,10 +115,15 @@ function addWandMenuItem() {
         tabindex: '0',
         title: '打开 API 管理器',
         onclick: function () {
+            const settings = getState().settings;
+            if (!settings.uiEnabled) {
+                settings.uiEnabled = true;
+                saveState(true);
+            }
             const toggle = doc.querySelector('#sys-settings-button .drawer-toggle');
             if (toggle) toggle.click();
             setTimeout(function () {
-                if (!ui.mounted && getState().settings.uiEnabled) mountPanel();
+                if (!ui.mounted) mountPanel();
                 renderPanel();
             }, 260);
         },
@@ -206,6 +211,7 @@ function exposeAPI() {
                 panelMounted: !!panel,
                 drawerOpen: isDrawerOpen(),
                 uiEnabled: getState().settings.uiEnabled,
+                lastError: ui.lastError || '',
                 channels: getChannels().length,
                 nativeChildren: root ? Array.prototype.slice.call(root.children).map(function (node) {
                     return {
@@ -217,6 +223,15 @@ function exposeAPI() {
             };
             console.log('[ST-API] diagnose', info);
             return info;
+        },
+
+        /** 强制接管并挂载（界面优化被关掉时的回路） */
+        show: function () {
+            const settings = getState().settings;
+            settings.uiEnabled = true;
+            saveState(true);
+            const ok = mountPanel();
+            return { ok: ok, error: ui.lastError || '' };
         },
     };
     win.STAPIManager = api;
