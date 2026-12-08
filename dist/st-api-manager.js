@@ -1,8 +1,8 @@
-/* ST API Manager | build b2d34f8a2c | 2026-12-08T05:30:04.207Z */
+/* ST API Manager | build f0558e8188 | 2026-12-08T05:30:55.272Z */
 (function () {
 'use strict';
-const BUILD_HASH = "b2d34f8a2c";
-const BUILD_TIME = "2026-12-08T05:30:04.207Z";
+const BUILD_HASH = "f0558e8188";
+const BUILD_TIME = "2026-12-08T05:30:55.272Z";
 // ===== MODULE: constants.js =====
 /* ============================================================
  * 常量与供应商元数据
@@ -2840,11 +2840,30 @@ function watchDrawer() {
     if (!root || drawerObserver) return;
     const Observer = hostWin().MutationObserver;
     if (!Observer) return;
+
+    const targets = [root];
+    const wrapper = root.closest('.drawer');
+    if (wrapper && wrapper !== root) targets.push(wrapper);
+    const button = hostDoc().getElementById('sys-settings-button');
+    if (button && targets.indexOf(button) === -1) targets.push(button);
+
     drawerObserver = new Observer(function () {
         if (!ui.mounted) return;
         if (isDrawerOpen() && ui.dirty) onDrawerOpened();
     });
-    drawerObserver.observe(root, { attributes: true, attributeFilter: ['class'] });
+    for (const target of targets) {
+        drawerObserver.observe(target, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    // 兜底：抽屉动画结束后补一次渲染（class 可能加在别的节点上）
+    const toggle = hostDoc().querySelector('#sys-settings-button .drawer-toggle');
+    if (toggle) {
+        toggle.addEventListener('click', function () {
+            setTimeout(function () {
+                if (ui.mounted && ui.dirty && isDrawerOpen()) onDrawerOpened();
+            }, 320);
+        });
+    }
 }
 
 /** 酒馆自己往原生区插入新节点时，同样隐藏掉 */

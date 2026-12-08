@@ -50,9 +50,10 @@ ${raw}
 const bundlePath = path.join(DIST, 'st-api-manager.js');
 fs.writeFileSync(bundlePath, bundle, 'utf8');
 
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 fs.writeFileSync(
     path.join(DIST, 'version.json'),
-    JSON.stringify({ version: '1.0.0', buildHash, buildTime, bundle: 'dist/st-api-manager.js' }, null, 2) + '\n',
+    JSON.stringify({ version: pkg.version, buildHash, buildTime, bundle: 'dist/st-api-manager.js' }, null, 2) + '\n',
     'utf8',
 );
 
