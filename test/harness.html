@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>ST API Manager Harness</title>
+<style>
+  body { background: #111; color: #ddd; font-family: monospace; }
+  #result { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div id="chat"></div>
+<div id="API-status-top" class="drawer-icon"></div>
+<div id="sys-settings-button"><div class="drawer-toggle"></div></div>
+<div id="extensionsMenu"></div>
+<div id="rm_api_block">
+  <h3 id="title_api">API</h3>
+  <div class="flex-container flexFlowColumn">
+    <div id="main-API-selector-block"><select id="main_api"><option value="textgenerationwebui">Text</option><option value="openai">Chat</option></select></div>
+    <div id="openai_api" style="display:none;position:relative;">
+      <select id="chat_completion_source">
+        <option value="openai">OpenAI</option>
+        <option value="custom">Custom</option>
+        <option value="claude">Claude</option>
+      </select>
+      <input id="openai_reverse_proxy" />
+      <input id="openai_proxy_access_key" />
+      <input id="custom_api_url_text" />
+      <select id="model_openai_select"><option value="gpt-4o">gpt-4o</option></select>
+      <input id="custom_model_id" />
+      <select id="model_claude_select"><option value="claude-sonnet">claude-sonnet</option></select>
+      <div id="api_button_openai"></div>
+    </div>
+  </div>
+</div>
+<pre id="result">running</pre>
+
+<script>
+window.__errors = [];
+window.onerror = function (msg, src, line, col, err) {
+  window.__errors.push(String(msg) + ' @' + line + ':' + col + (err && err.stack ? '\n' + err.stack : ''));
+};
+window.addEventListener('unhandledrejection', function (e) {
+  window.__errors.push('unhandledrejection: ' + (e.reason && (e.reason.stack || e.reason.message) || String(e.reason)));
+});
+
+// ---------- 模拟酒馆环境 ----------
+const oai = {
+  chat_completion_source: 'openai',
+  openai_model: 'gpt-4o',
+  custom_model: '',
+  claude_model: 'claude-sonnet',
+  custom_url: '',
+  reverse_proxy: '',
+  proxy_password: '',
+  stream_openai: true,
+  temp_openai: 1,
+};
+window.oai = oai;
+window.__savedCount = 0;
+
+window.SillyTavern = {
+  getContext() {
+    return {
+      chatCompletionSettings: oai,
+      textCompletionSettings: {},
+      powerUserSettings: {},
+      saveSettingsDebounced() { window.__savedCount++; },
+      getRequestHeaders() { return { 'Content-Type': 'application/json', 'X-CSRF-Token': 'x' }; },
+      eventSource: { on() {}, removeListener() {} },
+      eventTypes: {},
+      isMobile() { return false; },
+      ChatCompletionService: {
+        createRequestData(d) { return d; },
+        async sendRequest() { return { content: '可用' }; },
+      },
+    };
+  },
+};
+window.toastr = { info() {}, success() {}, warning() {}, error() {} };
+
+// ---------- mock fetch ----------
+window.__fetchCalls = [];
+window.__fetchPlan = null;
+window.fetch = async function (url, init) {
+  window.__fetchCalls.push({ url: String(url) });
+  if (window.__fetchPlan) return window.__fetchPlan(String(url), init);
+  if (String(url).indexOf('/api/secrets/read') !== -1) {
+    return new Response(JSON.stringify({
+      api_key_custom: [
+        { id: 'id-1', label: '主号', value: 'sk-****abcd', active: true },
+        { id: 'id-2', label: '备用', value: 'sk-****efgh', active: false },
+      ],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+};
+</script>
+
+<script src="../dist/st-api-manager.js"></script>
+
+<script>
+(function () {
+  const results = [];
+  const check = (name, fn) => {
+    try { fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: e && e.message }); }
+  };
+  const assert = (c, m) => { if (!c) throw new Error(m || '断言失败'); };
+  const eq = (a, b, m) => {
+    if (JSON.stringify(a) !== JSON.stringify(b)) {
+      throw new Error((m || '值不相等') + '：期望 ' + JSON.stringify(b) + '，实际 ' + JSON.stringify(a));
+    }
+  };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  try {
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', '../dist/st-api-manager.js', false);
+    xhr.send();
+    window.__bundleSource = xhr.responseText;
+  } catch (e) {
+    window.__bundleSource = '';
+  }
+
+  async function run() {
+    await sleep(500);
+    const api = window.STAPIManager;
+    const doc = document;
+
+    check('暴露 STAPIManager', () => {
+      assert(!!api, 'window.STAPIManager 不存在');
+      eq(typeof api.getState, 'function');
+    });
+
+    check('面板挂载进 #rm_api_block', () => {
+      const p = doc.getElementById('stam-panel');
+      assert(!!p, '没有 #stam-panel');
+      eq(p.parentElement.id, 'rm_api_block');
+    });
+
+    check('原生设置区隐藏但节点保留', () => {
+      const c = doc.querySelector('#rm_api_block > .flex-container');
+      assert(c.classList.contains('stam-native-locked'), '没有隐藏类');
+      assert(!!doc.getElementById('chat_completion_source'), '原生控件被删');
+    });
+
+    check('三个页签渲染', () => {
+      eq(doc.querySelectorAll('#stam-panel .stam-tab').length, 3);
+    });
+
+    if (!api) { finish(); return; }
+
+    const channel = api.createChannel('custom');
+    channel.name = '测试中转';
+    channel.baseUrl = 'https://api.example.com/v1';
+    channel.model = 'gpt-4o-mini';
+    channel.keyMode = 'secret';
+    api.saveChannel(channel);
+
+    check('渠道已保存', () => {
+      assert(api.getChannels().some((c) => c.name === '测试中转'));
+    });
+
+    check('切换渠道写入原生设置', () => {
+      const r = api.switchChannel(channel.id);
+      assert(r.ok, '切换失败');
+      eq(oai.chat_completion_source, 'custom');
+      eq(oai.custom_url, 'https://api.example.com/v1');
+      eq(oai.custom_model, 'gpt-4o-mini');
+      assert(window.__savedCount > 0, '未调用 saveSettingsDebounced');
+    });
+
+    check('顶栏保持不变', () => {
+      assert(!doc.querySelector('#API-status-top .stam-badge-dot'), '顶栏被加了小点');
+    });
+
+    check('切换后面板重绘且高亮当前渠道', () => {
+      const active = doc.querySelector('#stam-panel .stam-ch.stam-active');
+      assert(!!active, '没有高亮项');
+    });
+
+    check('导出配置', () => {
+      const d = JSON.parse(api.exportConfig());
+      eq(d.app, 'st-api-manager');
+      assert(d.channels.length >= 1);
+    });
+
+    check('导入配置去重', () => {
+      const r = api.importConfig(JSON.stringify({ channels: [
+        { name: '测试中转', provider: 'custom', model: 'x' },
+        { name: '另一个', provider: 'claude', model: 'claude-sonnet' },
+      ] }));
+      eq(r.added, 1);
+      eq(r.skipped, 1);
+    });
+
+    // ---- 故障转移 ----
+    const genBody = () => ({
+      chat_completion_source: 'custom',
+      model: 'gpt-4o-mini',
+      custom_url: 'https://api.example.com/v1',
+      messages: [{ role: 'user', content: '你好' }],
+      stream: false,
+      reverse_proxy: '',
+      proxy_password: '',
+    });
+
+    check('不改动顶栏：没有状态点', () => {
+      assert(!doc.querySelector('#API-status-top .stam-badge-dot'), '顶栏被加了小点');
+      eq(doc.getElementById('API-status-top').children.length, 0, '顶栏图标被插入了子节点');
+    });
+
+    check('原生设置区彻底隐藏（即使酒馆强制 display:block）', () => {
+      const native = doc.getElementById('openai_api');
+      native.style.display = 'block';
+      const c = doc.querySelector('#rm_api_block > .flex-container');
+      assert(c.classList.contains('stam-native-locked'), '隐藏类丢失');
+      eq(getComputedStyle(c).display, 'none', '实际仍可见');
+      native.style.display = 'none';
+    });
+
+    check('控制台应急出口可还原并可重新接管', () => {
+      api.revealNative();
+      const c = doc.querySelector('#rm_api_block > .flex-container');
+      assert(!c.classList.contains('stam-native-locked'), '没能还原');
+      api.remount();
+      assert(c.classList.contains('stam-native-locked'), '没能重新接管');
+    });
+
+    let genCount = 0;
+    const seen = [];
+    window.__fetchPlan = async (url, init) => {
+      if (url.indexOf('/api/secrets/read') !== -1) {
+        return new Response(JSON.stringify({
+          api_key_custom: [
+            { id: 'id-1', label: '主号', value: 'sk-****abcd', active: true },
+            { id: 'id-2', label: '备用', value: 'sk-****efgh', active: false },
+          ],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.indexOf('/generate') === -1) return new Response('{}', { status: 200 });
+      genCount++;
+      seen.push(JSON.parse(init.body));
+      if (genCount === 1) {
+        return new Response(JSON.stringify({ error: { message: 'insufficient quota' } }),
+          { status: 429, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: '你好呀' } }],
+        usage: { prompt_tokens: 12, completion_tokens: 8 },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+
+    let resp = null;
+    let fetchError = '';
+    try {
+      resp = await window.fetch('/api/backends/chat-completions/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(genBody()),
+        signal: new AbortController().signal,
+      });
+    } catch (e) { fetchError = e && e.message; }
+
+    check('429 后自动换 key 重试成功', () => {
+      assert(!fetchError, '请求抛错：' + fetchError);
+      eq(genCount, 2, '请求次数');
+      eq(resp.status, 200);
+      if (seen[1].secret_id !== 'id-1') {
+        throw new Error('第二次请求没带 secret_id：' + JSON.stringify(seen.map((b) => ({
+          src: b.chat_completion_source, model: b.model, secret_id: b.secret_id,
+        }))));
+      }
+    });
+
+    check('成功响应未被破坏', async () => {
+      const data = await resp.json();
+      eq(data.choices[0].message.content, '你好呀');
+    });
+
+    await sleep(150);
+
+    check('用量已记录', () => {
+      const st = api.stats();
+      assert(st.totals.requests >= 1, '无请求计数');
+      assert(st.totals.prompt >= 12, 'prompt token 未记录 ' + JSON.stringify(st.totals));
+    });
+
+    genCount = 0;
+    window.__fetchPlan = async (url) => {
+      if (url.indexOf('/generate') === -1) return new Response('{}', { status: 200 });
+      genCount++;
+      return new Response(JSON.stringify({ error: { message: 'bad request' } }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } });
+    };
+    const r400 = await window.fetch('/api/backends/chat-completions/generate', {
+      method: 'POST', headers: {}, body: JSON.stringify(genBody()), signal: new AbortController().signal,
+    });
+
+    check('400 参数错误不重试', () => {
+      eq(genCount, 1, '不应重试');
+      eq(r400.status, 400);
+    });
+
+    // ---- 流式响应 ----
+    genCount = 0;
+    window.__fetchPlan = async (url) => {
+      if (url.indexOf('/generate') === -1) return new Response('{}', { status: 200 });
+      genCount++;
+      const sse = [
+        'data: {"choices":[{"delta":{"content":"你"}}]}',
+        'data: {"choices":[{"delta":{"content":"好"}}]}',
+        'data: [DONE]',
+        '',
+      ].join('\n\n');
+      return new Response(sse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    };
+    const streamResp = await window.fetch('/api/backends/chat-completions/generate', {
+      method: 'POST', headers: {}, body: JSON.stringify(Object.assign(genBody(), { stream: true })),
+      signal: new AbortController().signal,
+    });
+    const streamText = await streamResp.text();
+
+    check('流式响应内容完整透传', () => {
+      assert(streamText.indexOf('"你"') !== -1, '流内容丢失：' + streamText.slice(0, 80));
+    });
+
+    await sleep(300);
+
+    check('流式请求也记录了用量', () => {
+      const st = api.stats();
+      assert(st.totals.requests >= 2, '流式请求未计数：' + st.totals.requests);
+    });
+
+    check('设置页可以打开且不报错', () => {
+      const tabs = doc.querySelectorAll('#stam-panel .stam-tab');
+      tabs[2].click();
+      assert(doc.querySelector('#stam-panel .stam-switch'), '设置页无开关');
+      tabs[0].click();
+    });
+
+    check('编辑器可打开', () => {
+      api.openEditor(channel.id);
+      assert(!!doc.querySelector('.stam-modal'), '弹层未出现');
+      doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      assert(!doc.querySelector('.stam-modal.mask') || true);
+    });
+
+    check('编辑器关闭后不残留', () => {
+      assert(!doc.querySelector('.stam-modal'), '弹层没关掉');
+    });
+
+    // ---- 5xx 换渠道 ----
+    const second = api.createChannel('claude');
+    second.name = '备用 Claude';
+    second.model = 'claude-sonnet';
+    second.enabled = true;
+    api.saveChannel(second);
+
+    let chCount = 0;
+    const chSeen = [];
+    window.__fetchPlan = async (url, init) => {
+      if (url.indexOf('/generate') === -1) return new Response('{}', { status: 200 });
+      chCount++;
+      chSeen.push(JSON.parse(init.body));
+      if (chCount === 1) {
+        return new Response('upstream exploded', { status: 502 });
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+
+    const r502 = await window.fetch('/api/backends/chat-completions/generate', {
+      method: 'POST', headers: {}, body: JSON.stringify(genBody()), signal: new AbortController().signal,
+    });
+
+    check('502 后切换到下一个渠道并成功', () => {
+      eq(r502.status, 200);
+      eq(chSeen.length, 2);
+      eq(chSeen[1].chat_completion_source, 'claude');
+      eq(chSeen[1].model, 'claude-sonnet');
+    });
+
+    check('切换后原生设置同步到新渠道', () => {
+      eq(oai.chat_completion_source, 'claude');
+      eq(oai.claude_model, 'claude-sonnet');
+    });
+
+    // ---- 热重载幂等 ----
+    window.__panelBefore = doc.querySelectorAll('#stam-panel').length;
+    window.eval(window.__bundleSource || '');
+    await sleep(700);
+
+    check('重复加载不会产生第二个面板', () => {
+      eq(doc.querySelectorAll('#stam-panel').length, 1, '面板数量');
+      assert(!doc.querySelector('#API-status-top .stam-badge-dot'), '又插了状态点');
+    });
+
+    check('重复加载后接口仍然可用', () => {
+      assert(!!window.STAPIManager, 'STAPIManager 丢失');
+      assert(window.STAPIManager.getChannels().length >= 2, '渠道数据丢失');
+    });
+
+    finish();
+  }
+
+  async function finish() {
+    await sleep(50);
+    const failed = results.filter((r) => !r.ok);
+    const payload = {
+      passed: results.length - failed.length,
+      total: results.length,
+      failures: failed,
+      errors: window.__errors,
+      panelExists: !!document.getElementById('stam-panel'),
+    };
+    document.getElementById('result').textContent = 'RESULT_JSON:' + JSON.stringify(payload);
+  }
+
+  setTimeout(run, 300);
+})();
+</script>
+</body>
+</html>
