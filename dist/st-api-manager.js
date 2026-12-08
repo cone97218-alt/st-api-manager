@@ -1,8 +1,8 @@
-/* ST API Manager | build 06705eb5ec | 2026-12-08T05:12:46.183Z */
+/* ST API Manager | build b2d34f8a2c | 2026-12-08T05:30:04.207Z */
 (function () {
 'use strict';
-const BUILD_HASH = "06705eb5ec";
-const BUILD_TIME = "2026-12-08T05:12:46.183Z";
+const BUILD_HASH = "b2d34f8a2c";
+const BUILD_TIME = "2026-12-08T05:30:04.207Z";
 // ===== MODULE: constants.js =====
 /* ============================================================
  * 常量与供应商元数据
@@ -13,7 +13,7 @@ const APP = {
     id: 'st-api-manager',
     name: 'API 管理器',
     short: 'API',
-    version: '1.0.0',
+    version: '1.1.0',
     // 本地存储键
     LS_STATE: 'st_api_manager_state_v1',
     LS_MIGRATED: 'st_api_manager_migrated_v1',
@@ -37,7 +37,7 @@ const APP = {
  */
 const PROVIDERS = [
     {
-        key: 'custom', label: '自定义（OpenAI 兼容）', group: '通用',
+        key: 'custom', label: '自定义', group: '通用',
         secret: 'api_key_custom', modelField: 'custom_model', modelSelect: '#custom_model_id',
         url: { field: 'custom_url', label: 'API 地址', placeholder: 'https://api.example.com/v1' },
         proxy: true, probe: true, editableModels: true,
@@ -49,13 +49,13 @@ const PROVIDERS = [
         url: null, proxy: true, probe: true,
     },
     {
-        key: 'claude', label: 'Claude（Anthropic）', group: '官方',
+        key: 'claude', label: 'Claude', group: '官方',
         secret: 'api_key_claude', modelField: 'claude_model', modelSelect: '#model_claude_select',
         url: null, proxy: true, probe: false,
         hint: '官方接口不支持自动列模型，测试需发一条真实消息',
     },
     {
-        key: 'makersuite', label: 'Google AI Studio（Gemini）', group: '官方',
+        key: 'makersuite', label: 'Gemini', group: '官方',
         secret: 'api_key_makersuite', modelField: 'google_model', modelSelect: '#model_google_select',
         url: null, proxy: true, probe: true,
     },
@@ -81,7 +81,7 @@ const PROVIDERS = [
         url: null, proxy: true, probe: true,
     },
     {
-        key: 'xai', label: 'xAI（Grok）', group: '官方',
+        key: 'xai', label: 'xAI', group: '官方',
         secret: 'api_key_xai', modelField: 'xai_model', modelSelect: '#model_xai_select',
         url: null, proxy: true, probe: true,
     },
@@ -96,17 +96,17 @@ const PROVIDERS = [
         url: null, proxy: true, probe: true,
     },
     {
-        key: 'siliconflow', label: 'SiliconFlow（硅基流动）', group: '第三方',
+        key: 'siliconflow', label: 'SiliconFlow', group: '第三方',
         secret: 'api_key_siliconflow', modelField: 'siliconflow_model', modelSelect: '#model_siliconflow_select',
         url: null, proxy: true, probe: true,
     },
     {
-        key: 'moonshot', label: 'Moonshot AI（Kimi）', group: '第三方',
+        key: 'moonshot', label: 'Moonshot', group: '第三方',
         secret: 'api_key_moonshot', modelField: 'moonshot_model', modelSelect: '#model_moonshot_select',
         url: null, proxy: true, probe: true,
     },
     {
-        key: 'zai', label: 'Z.AI（GLM）', group: '第三方',
+        key: 'zai', label: 'Z.AI', group: '第三方',
         secret: 'api_key_zai', modelField: 'zai_model', modelSelect: '#model_zai_select',
         url: null, proxy: true, probe: false,
     },
@@ -191,22 +191,13 @@ const DEFAULT_PRICES = {
 };
 
 const DEFAULT_STATE = {
-    version: 1,
+    version: 2,
     channels: [],
     activeChannelId: '',
     settings: {
-        enabled: true,              // 接管原生面板
-        failover: true,             // 失败自动切换
-        rotateOn429: true,
-        rotateOn401: true,
-        rotateOn5xx: true,
-        maxAttempts: 3,
-        retryDelayMs: 800,
-        keyCooldownMs: 60000,       // 失败的 key 冷却多久
-        channelCooldownMs: 120000,  // 渠道整体失败后的冷却
-        toastOnFailover: true,
-        statsEnabled: true,
-        autoApply: true,            // 启动时把当前渠道写回原生设置
+        uiEnabled: true,      // 界面优化：开=接管，关=还原原生
+        statsEnabled: true,   // 只读用量统计
+        autoApply: true,      // 启动时把当前渠道写回原生设置
     },
     stats: {
         days: {},        // 'YYYY-MM-DD' -> { requests, prompt, completion, cost, byModel: {}, byChannel: {} }
@@ -214,7 +205,7 @@ const DEFAULT_STATE = {
         totals: { requests: 0, prompt: 0, completion: 0, cost: 0 },
     },
     prices: {},          // 用户自定义模型价格 { modelSubstring: {in,out} }
-    logs: [],            // 面板内操作/故障日志（最多 120 条）
+    logs: [],            // 面板内操作日志（最多 60 条）
 };
 
 // 失败归类：决定「换 key」还是「换渠道」
@@ -870,12 +861,18 @@ function normalizeState(raw) {
     const base = defaultState();
     if (!raw || typeof raw !== 'object') return base;
     const out = Object.assign(base, raw);
-    out.settings = Object.assign(base.settings, raw.settings || {});
+    // 只接受已知设置项，避免旧版本的键残留
+    const settings = {};
+    for (const key of Object.keys(base.settings)) {
+        settings[key] = raw.settings && raw.settings[key] !== undefined ? raw.settings[key] : base.settings[key];
+    }
+    out.settings = settings;
     out.stats = Object.assign(base.stats, raw.stats || {});
     out.prices = Object.assign({}, raw.prices || {});
     out.channels = Array.isArray(raw.channels) ? raw.channels.map(normalizeChannel).filter(Boolean) : [];
-    out.logs = Array.isArray(raw.logs) ? raw.logs.slice(0, 120) : [];
+    out.logs = Array.isArray(raw.logs) ? raw.logs.slice(0, 60) : [];
     out.activeChannelId = typeof raw.activeChannelId === 'string' ? raw.activeChannelId : '';
+    out.version = base.version;
     return out;
 }
 
@@ -1044,24 +1041,12 @@ function recordUsage(entry) {
 }
 
 function recordFailover(channelId, keyId, reason) {
-    const ch = getChannel(channelId);
-    if (!ch) return;
-    ch.stats.fail = (ch.stats.fail || 0) + 1;
-    ch.lastError = reason || '';
-    if (keyId) {
-        const key = ch.keys.find(function (k) { return k.id === keyId; });
-        if (key) {
-            key.failCount = (key.failCount || 0) + 1;
-            key.cooldownUntil = Date.now() + (getState().settings.keyCooldownMs || 60000);
-        }
-    }
-    saveState();
+    // 故障转移已暂停（与其它扩展功能重叠，后续合并），保留占位避免调用方报错
 }
 
 function markChannelCooldown(channelId, reason) {
     const ch = getChannel(channelId);
     if (!ch) return;
-    ch.cooldownUntil = Date.now() + (getState().settings.channelCooldownMs || 120000);
     ch.lastError = reason || '';
     saveState();
 }
@@ -1080,7 +1065,7 @@ function markChannelOk(channelId, latency) {
 function addLog(message, level) {
     const s = getState();
     s.logs.unshift({ ts: Date.now(), msg: String(message), level: level || 'info' });
-    if (s.logs.length > 120) s.logs.length = 120;
+    if (s.logs.length > 60) s.logs.length = 60;
     saveState();
 }
 
@@ -1138,68 +1123,54 @@ function importConfig(text) {
 
 // ===== MODULE: native.js =====
 /* ============================================================
- * 原生接口适配层：把渠道配置写进 ST 自己的 oai_settings，
- * 因此其它插件/脚本读取到的仍然是「酒馆原生配置」，无需任何适配
+ * 原生适配层
+ * 1) 把渠道写进 ST 自己的 oai_settings —— 其它插件读到的仍是原生配置
+ * 2) 接管界面时，把原生设置区的所有兄弟节点隐藏（节点保留，原生代码仍可用）
  * ============================================================ */
 
-const NATIVE_LOCK_CLASS = 'stam-native-locked';
+const NATIVE_LOCK_CLASS = 'stam-native-hidden';
 
 function nativeApiRoot() {
     return $('#rm_api_block');
 }
 
-/** 原生设置容器（我们要把它藏起来） */
-function nativeSettingsContainer() {
+/** 原生设置区的所有子节点（排除我们自己的面板） */
+function nativeChildren() {
     const root = nativeApiRoot();
-    if (!root) return null;
-    const kids = Array.prototype.slice.call(root.children);
-    for (const node of kids) {
-        if (node.id === APP.PANEL_ID) continue;
-        if (node.classList && node.classList.contains('flex-container')) return node;
+    if (!root) return [];
+    return Array.prototype.slice.call(root.children).filter(function (node) {
+        return node.id !== APP.PANEL_ID;
+    });
+}
+
+/** 隐藏原生设置区；面板不在页面上时自动还原，避免用户失去入口 */
+function hideNativeSettings() {
+    const root = nativeApiRoot();
+    if (!root) return;
+    const mounted = !!root.querySelector('#' + APP.PANEL_ID);
+    const nodes = nativeChildren();
+    for (let i = 0; i < nodes.length; i++) {
+        nodes[i].classList.toggle(NATIVE_LOCK_CLASS, mounted);
     }
-    return null;
+}
+
+/** 还原原生界面（控制台应急出口） */
+function revealNativeSettings() {
+    const nodes = nativeChildren();
+    for (let i = 0; i < nodes.length; i++) nodes[i].classList.remove(NATIVE_LOCK_CLASS);
+    return true;
 }
 
 /** 确保酒馆处于「聊天补全」模式 */
 function ensureChatCompletionMode() {
     const select = $('#main_api');
-    if (!select) return false;
-    if (select.value === 'openai') return true;
+    if (!select || select.value === 'openai') return true;
     select.value = 'openai';
-    try {
-        select.dispatchEvent(new (hostWin().Event)('change', { bubbles: true }));
-    } catch (e) {
-        try { if (hostWin().jQuery) hostWin().jQuery(select).trigger('change'); } catch (e2) { }
-    }
+    triggerNativeChange('#main_api');
     return true;
 }
 
-/** 把原生下拉/输入框的值同步成我们写入的值（不触发原生 change，避免副作用） */
-function syncNativeDom(channel) {
-    const provider = PROVIDER_MAP[channel.provider];
-    if (!provider) return;
-    const s = chatSettings();
-    try {
-        const sourceSel = $('#chat_completion_source');
-        if (sourceSel && sourceSel.value !== channel.provider) sourceSel.value = channel.provider;
-        if (provider.modelSelect) {
-            const node = $(provider.modelSelect);
-            if (node && channel.model) node.value = channel.model;
-        }
-        if (s) {
-            const rp = $('#openai_reverse_proxy');
-            if (rp) rp.value = s.reverse_proxy || '';
-            const cUrl = $('#custom_api_url_text');
-            if (cUrl) cUrl.value = s.custom_url || '';
-            const pkey = $('#openai_proxy_access_key');
-            if (pkey) pkey.value = s.proxy_password || '';
-        }
-    } catch (e) {
-        console.warn('[ST-API] 同步原生控件失败', e);
-    }
-}
-
-/** 触发原生控件 change（让 ST 自己的联动逻辑跑起来） */
+/** 触发原生控件 change，让 ST 自己的联动逻辑跑起来 */
 function triggerNativeChange(selector) {
     const node = $(selector);
     if (!node) return;
@@ -1214,63 +1185,77 @@ function triggerNativeChange(selector) {
     } catch (e) { }
 }
 
+/** 把原生控件同步成我们写入的值（不触发 change，避免副作用） */
+function syncNativeDom(channel) {
+    const provider = PROVIDER_MAP[channel.provider];
+    if (!provider) return;
+    const s = chatSettings();
+    try {
+        const source = $('#chat_completion_source');
+        if (source && source.value !== channel.provider) source.value = channel.provider;
+        if (provider.modelSelect && channel.model) {
+            const model = $(provider.modelSelect);
+            if (model) model.value = channel.model;
+        }
+        if (!s) return;
+        const proxy = $('#openai_reverse_proxy');
+        if (proxy) proxy.value = s.reverse_proxy || '';
+        const custom = $('#custom_api_url_text');
+        if (custom) custom.value = s.custom_url || '';
+        const password = $('#openai_proxy_access_key');
+        if (password) password.value = s.proxy_password || '';
+    } catch (e) {
+        console.warn('[ST-API] 同步原生控件失败', e);
+    }
+}
+
 /**
  * 应用渠道到酒馆原生设置。
- * @param {object} channel
- * @param {object} [key] 指定密钥（默认取当前应使用的密钥）
  * @returns {{ok:boolean, error?:string}}
  */
-function applyChannel(channel, key) {
+function applyChannel(channel) {
     if (!channel) return { ok: false, error: '渠道不存在' };
     const provider = PROVIDER_MAP[channel.provider];
-    if (!provider) return { ok: false, error: '未知的供应商' };
+    if (!provider) return { ok: false, error: '未知供应商' };
     const s = chatSettings();
-    if (!s) return { ok: false, error: '读不到酒馆设置（页面可能还没加载完）' };
+    if (!s) return { ok: false, error: '酒馆设置尚未就绪' };
 
     ensureChatCompletionMode();
-    const activeKey = key || resolveActiveKey(channel);
+    const key = resolveActiveKey(channel);
     const prevSource = s.chat_completion_source;
 
-    // 1) 供应商与模型
     s.chat_completion_source = channel.provider;
     if (channel.model) s[provider.modelField] = channel.model;
 
-    // 2) 地址
-    if (provider.url) {
-        s[provider.url.field] = channel.baseUrl || '';
-    }
-    if (provider.key === 'custom' && channel.baseUrl) {
-        s.custom_url = channel.baseUrl;
-    }
+    if (provider.url) s[provider.url.field] = channel.baseUrl || '';
+    if (provider.key === 'custom' && channel.baseUrl) s.custom_url = channel.baseUrl;
+
     if (provider.proxy && channel.keyMode === 'proxy') {
         s.reverse_proxy = channel.baseUrl || '';
-        s.proxy_password = (activeKey && activeKey.value) || '';
+        s.proxy_password = (key && key.value) || '';
     } else if (provider.proxy) {
-        // 服务端密钥模式下，酒馆会用“代理密码”覆盖服务端密钥，
-        // 所以这里必须显式清掉反代，否则请求会带着旧密码发出去
+        // 服务端密钥模式下，酒馆会用「代理密码」覆盖服务端密钥，因此必须清空
         s.reverse_proxy = '';
         s.proxy_password = '';
     }
 
-    // 3) 额外字段（高级用户手填的 JSON，例如 vertexai_region）
     if (channel.extra && typeof channel.extra === 'object') {
-        for (const k of Object.keys(channel.extra)) {
-            if (k === 'chat_completion_source') continue;
-            s[k] = channel.extra[k];
+        for (const field of Object.keys(channel.extra)) {
+            if (field !== 'chat_completion_source') s[field] = channel.extra[field];
         }
     }
 
-    // 4) 保存 + 同步界面
     try {
         const c = ctx();
         if (c && typeof c.saveSettingsDebounced === 'function') c.saveSettingsDebounced();
     } catch (e) { }
+
     syncNativeDom(channel);
     if (prevSource !== channel.provider) triggerNativeChange('#chat_completion_source');
     return { ok: true };
 }
 
-/** 读取当前原生配置（用于判断是否被外部改过） */
+/** 当前原生配置快照 */
 function readNativeSnapshot() {
     const s = chatSettings();
     if (!s) return null;
@@ -1283,51 +1268,16 @@ function readNativeSnapshot() {
     };
 }
 
-/** 当前原生配置是否与某个渠道一致 */
+/** 原生配置是否与某个渠道一致 */
 function nativeMatches(channel) {
     const snap = readNativeSnapshot();
     if (!snap || !channel) return false;
     if (snap.provider !== channel.provider) return false;
     const provider = PROVIDER_MAP[channel.provider];
     if (provider && channel.model && snap.model !== channel.model) return false;
-    if (channel.baseUrl && snap.baseUrl) {
-        if (trimUrl(snap.baseUrl) !== trimUrl(channel.baseUrl)) return false;
-    }
+    if (channel.baseUrl && snap.baseUrl && trimUrl(snap.baseUrl) !== trimUrl(channel.baseUrl)) return false;
     return true;
 }
-
-/**
- * 隐藏原生设置区。
- * 只在「我们的面板确实挂在页面上」时才隐藏 —— 万一面板挂载失败，
- * 必须把原生界面还回去，否则用户会失去改 API 的入口。
- * 节点本身保留在 DOM 里（原生代码仍在 querySelector 它们），
- * 但视觉与交互上完全消失，且没有任何界面开关能让它回来。
- */
-function hideNativeSettings(hidden) {
-    const root = nativeApiRoot();
-    if (!root) return;
-    const container = nativeSettingsContainer();
-    const panelMounted = !!root.querySelector('#' + APP.PANEL_ID);
-    const hide = hidden !== false && panelMounted;
-    if (container) {
-        if (hide) container.classList.add(NATIVE_LOCK_CLASS);
-        else container.classList.remove(NATIVE_LOCK_CLASS);
-    }
-    const title = root.querySelector('#title_api');
-    if (title) title.textContent = hide ? 'API 管理器' : 'API';
-}
-
-/** 应急出口：把原生界面还原（只暴露在控制台，界面上没有入口） */
-function revealNativeSettings() {
-    const root = nativeApiRoot();
-    if (!root) return false;
-    const container = nativeSettingsContainer();
-    if (container) container.classList.remove(NATIVE_LOCK_CLASS);
-    const title = root.querySelector('#title_api');
-    if (title) title.textContent = 'API';
-    return true;
-}
-
 
 
 // ===== MODULE: probe.js =====
@@ -1530,436 +1480,122 @@ function applyProbeResult(channel, result) {
 }
 
 
-// ===== MODULE: inject.js =====
+// ===== MODULE: meter.js =====
 /* ============================================================
- * 请求拦截与故障转移
- * 在 window.fetch 层做透明代理：任何插件只要走酒馆原生的生成接口，
- * 都会自动获得「密钥轮换 / 渠道切换 / 用量统计」，不需要改一行代码。
+ * 只读用量统计
+ * 仅旁路读取生成响应里的 usage，不修改请求、不重试、不改变响应内容。
+ * （故障转移/密钥轮换已暂停：与另一个扩展功能重叠，后续合并）
  * ============================================================ */
 
-const GEN_URLS = [
-    '/api/backends/chat-completions/generate',
-];
+const GEN_URL = '/api/backends/chat-completions/generate';
+const meterState = { installed: false };
 
-const fetchHookState = { installed: false };
-
-function isGenerateUrl(url) {
-    const s = String(url || '');
-    for (let i = 0; i < GEN_URLS.length; i++) {
-        if (s.indexOf(GEN_URLS[i]) !== -1) return true;
-    }
-    return false;
-}
-
-function installFetchHook() {
+function installMeter() {
     const win = hostWin();
-    if (fetchHookState.installed) return;
-    const original = win[APP.SYM_FETCH] || win.fetch;
+    if (meterState.installed || win[APP.SYM_FETCH]) return;
+    const original = win.fetch;
     win[APP.SYM_FETCH] = original;
+    meterState.installed = true;
+
     win.fetch = function (input, init) {
+        const promise = original.apply(this, arguments);
         try {
-            if (!getState().settings.enabled) return original.apply(this, arguments);
+            if (!getState().settings.statsEnabled) return promise;
             const url = typeof input === 'string' ? input : (input && input.url) || '';
-            if (!isGenerateUrl(url) || !init || String(init.method || 'GET').toUpperCase() !== 'POST') {
-                return original.apply(this, arguments);
-            }
-            if (typeof init.body !== 'string') return original.apply(this, arguments);
-            return runWithFailover(original, win, input, init, url);
+            if (url.indexOf(GEN_URL) === -1 || !init || typeof init.body !== 'string') return promise;
+            return promise.then(function (response) {
+                try {
+                    return meterResponse(response, init.body) || response;
+                } catch (e) {
+                    return response;
+                }
+            });
         } catch (e) {
-            console.warn('[ST-API] 拦截器异常，回退原生请求', e);
-            return original.apply(this, arguments);
+            return promise;
         }
     };
-    fetchHookState.installed = true;
 }
 
-function uninstallFetchHook() {
+function uninstallMeter() {
     const win = hostWin();
     const original = win[APP.SYM_FETCH];
     if (original) {
         win.fetch = original;
         try { delete win[APP.SYM_FETCH]; } catch (e) { }
     }
-    fetchHookState.installed = false;
+    meterState.installed = false;
 }
 
-/** 从请求体反推它属于哪个渠道（用户可能手动在原生界面切过） */
-function channelFromBody(body) {
-    const channels = getChannels();
-    const source = body.chat_completion_source;
-    const model = body.model || '';
-    const proxy = body.reverse_proxy || '';
-    const customUrl = body.custom_url || '';
-
-    for (const ch of channels) {
-        if (ch.provider !== source) continue;
-        if (ch.keyMode === 'proxy' && proxy && trimUrl(ch.baseUrl) !== trimUrl(proxy)) continue;
-        if (ch.provider === 'custom' && customUrl && trimUrl(ch.baseUrl) !== trimUrl(customUrl)) continue;
-        if (ch.model && model && ch.model !== model) continue;
-        return ch;
-    }
-    const same = channels.filter(function (c) { return c.provider === source; });
-    if (same.length) return same[0];
-
-    return {
-        id: '__native',
-        name: '原生配置',
-        provider: source || 'openai',
-        model: model,
-        baseUrl: proxy || customUrl,
-        keyMode: 'secret',
-        keys: [],
-        enabled: true,
-        virtual: true,
-        stats: { ok: 0, fail: 0 },
-    };
-}
-
-function sleep(ms) {
-    return new Promise(function (resolve) { setTimeout(resolve, ms); });
-}
-
-function abortError() {
-    const err = new Error('Aborted');
-    err.name = 'AbortError';
-    return err;
-}
-
-/**
- * 主流程：发请求 -> 失败分析 -> 换 key / 换渠道 -> 重试
- */
-async function runWithFailover(originalFetch, win, input, init, url) {
-    const settings = getState().settings;
+function meterResponse(response, rawBody) {
+    if (!response || !response.ok) return;
     let body;
     try {
-        body = JSON.parse(init.body);
+        body = JSON.parse(rawBody);
     } catch (e) {
-        return originalFetch.call(win, input, init);
+        return;
     }
 
-    const started = Date.now();
-    let channel = channelFromBody(body);
-    const triedKeys = new Map();
-    const triedChannels = new Set([channel.id]);
-    let attempt = 0;
-    let lastResp = null;
-    let lastError = '';
-    const maxAttempts = Math.max(1, Math.min(6, Number(settings.maxAttempts) || 3));
-
-    while (attempt < maxAttempts) {
-        attempt++;
-        if (init.signal && init.signal.aborted) throw abortError();
-
-        let key = resolveActiveKey(channel);
-        let resp;
-        try {
-            resp = await originalFetch.call(win, input, Object.assign({}, init, { body: JSON.stringify(body) }));
-        } catch (err) {
-            if (err && err.name === 'AbortError') throw err;
-            lastError = (err && err.message) || '网络错误';
-            const next = await planNextHop(channel, key, { kind: FAILURE.SERVER, retry: true, reason: lastError }, triedKeys, triedChannels, body);
-            if (!next) throw err;
-            channel = next.channel;
-            body = next.body;
-            if (next.key) key = next.key;
-            await sleep(backoffDelay(attempt, settings.retryDelayMs));
-            continue;
-        }
-
-        if (resp.ok) {
-            onSuccess(channel, key, body, attempt, Date.now() - started);
-            return hookResponse(resp, channel, body);
-        }
-
-        let text = '';
-        try { text = await resp.clone().text(); } catch (e) { text = ''; }
-        const info = classifyFailure(resp.status, text);
-        lastResp = resp;
-        lastError = info.reason;
-
-        recordFailure(channel, key, info);
-        if (!info.retry || !settings.failover || attempt >= maxAttempts) break;
-
-        const next = await planNextHop(channel, key, info, triedKeys, triedChannels, body);
-        if (!next) break;
-
-        if (settings.toastOnFailover) {
-            toast(info.reason + '，自动切换：' + next.channel.name + (next.label ? ' / ' + next.label : ''), 'warning');
-        }
-        addLog('故障转移：' + info.reason + ' → ' + next.channel.name + (next.label ? ' / ' + next.label : ''), 'warn');
-
-        channel = next.channel;
-        body = next.body;
-        if (next.key) key = next.key;
-        await sleep(backoffDelay(attempt, settings.retryDelayMs));
-    }
-
-    if (lastResp) return lastResp;
-    throw new Error(lastError || '请求失败');
-}
-
-/** 成功后的收尾：标记健康、持久化渠道 */
-function onSuccess(channel, key, body, attempt, latency) {
-    if (!channel || channel.virtual) return;
-    markChannelOk(channel.id, latency);
-    if (key && key.mode === 'proxy' && key.id && key.id !== 'server') {
-        updateKey(channel.id, key.id, { lastOkAt: Date.now(), failCount: 0, cooldownUntil: 0 });
-    }
-    if (attempt > 1) {
-        const state = getState();
-        if (state.channels.some(function (c) { return c.id === channel.id; })) {
-            state.activeChannelId = channel.id;
-            applyChannel(channel);
-            saveState(true);
-            notifyUI('active-changed');
-            emitHostEvent('failover', {
-                channelId: channel.id,
-                channelName: channel.name,
-                model: channel.model,
-                attempts: attempt,
-            });
-        }
-    }
-}
-
-function recordFailure(channel, key, info) {
-    if (!channel || channel.virtual) return;
-    channel.stats = channel.stats || { ok: 0, fail: 0 };
-    channel.stats.fail = (channel.stats.fail || 0) + 1;
-    channel.lastError = info.reason;
-    if (key && key.mode === 'proxy' && key.id && channel.keys) {
-        const stored = channel.keys.find(function (k) { return k.id === key.id; });
-        if (stored) {
-            stored.failCount = (stored.failCount || 0) + 1;
-            if (info.kind === FAILURE.KEY || info.kind === FAILURE.RATE) {
-                stored.cooldownUntil = Date.now() + (getState().settings.keyCooldownMs || 60000);
-            }
-        }
-    }
-    if (info.kind === FAILURE.SERVER) {
-        channel.cooldownUntil = Date.now() + (getState().settings.channelCooldownMs || 120000);
-    }
-    saveState();
-}
-
-/**
- * 计算下一跳：优先同渠道换 key，其次换渠道。
- * @returns {Promise<{channel:object, body:object, label?:string, key?:object}|null>}
- */
-async function planNextHop(channel, key, info, triedKeys, triedChannels, body) {
-    if (info.kind === FAILURE.KEY || info.kind === FAILURE.RATE) {
-        const got = await rotateKey(channel, key, info, triedKeys);
-        if (got) {
-            return { channel, body: Object.assign({}, body, got.patch || {}), label: got.label, key: got.key };
-        }
-    }
-
-    const next = pickNextChannel(triedChannels);
-    if (next) {
-        triedChannels.add(next.id);
-        if (!triedKeys.has(next.id)) triedKeys.set(next.id, new Set());
-        return { channel: next, body: buildBodyForChannel(next, body), label: next.model };
-    }
-
-    if (info.kind !== FAILURE.OTHER) {
-        const got = await rotateKey(channel, key, info, triedKeys, true);
-        if (got) {
-            return { channel, body: Object.assign({}, body, got.patch || {}), label: got.label, key: got.key };
-        }
-    }
-    return null;
-}
-
-/**
- * 换一个密钥。
- * 代理式：直接换请求体里的 proxy_password；
- * 服务端式：给本次请求带上 secret_id（不改全局激活密钥）。
- */
-async function rotateKey(channel, key, info, triedKeys, force) {
-    if (!channel || channel.virtual) return null;
-    const tried = triedKeys.get(channel.id) || new Set();
-    triedKeys.set(channel.id, tried);
-    if (key && key.id) tried.add(key.id);
-    else tried.add('server');
-
-    if (channel.keyMode === 'proxy') {
-        const now = Date.now();
-        const pool = (channel.keys || []).filter(function (k) {
-            return k.enabled !== false && k.value && !tried.has(k.id);
-        });
-        if (!pool.length) return null;
-        const ready = pool.filter(function (k) { return !k.cooldownUntil || k.cooldownUntil <= now; });
-        // 只有「纯限流」且是被迫复用（所有渠道都试过）时，才允许用冷却中的密钥再撞一次
-        const pick = ready[0] || (force && info && info.kind === FAILURE.RATE ? pool[0] : null);
-        if (!pick) return null;
-        tried.add(pick.id);
-        return {
-            label: pick.label || maskKey(pick.value),
-            patch: { proxy_password: pick.value, reverse_proxy: channel.baseUrl || '' },
-            key: Object.assign({ mode: 'proxy' }, pick),
-        };
-    }
-
-    const provider = PROVIDER_MAP[channel.provider];
-    if (!provider || !provider.secret) return null;
-    const list = await listSecrets(provider.secret);
-    if (!list || !list.length) return null;
-    const candidates = list.filter(function (item) {
-        if (!item) return false;
-        if (tried.has(item.id)) return false;
-        // 服务端密钥没有本地冷却记录，这里只用「本次请求没试过的」来去重
-        return true;
-    });
-    if (!candidates.length) return null;
-    const pick = force ? candidates[candidates.length - 1] : candidates[0];
-    tried.add(pick.id);
-    return {
-        label: pick.label || pick.value || '服务端密钥',
-        patch: { secret_id: pick.id },
-        key: { mode: 'secret', id: pick.id, label: pick.label || '' },
-    };
-}
-
-/** 选下一个渠道：优先级高、未在冷却、未试过 */
-function pickNextChannel(tried) {
-    const now = Date.now();
-    const list = getChannels().filter(function (c) {
-        if (!c.enabled || tried.has(c.id)) return false;
-        if (c.cooldownUntil && c.cooldownUntil > now) return false;
-        return !!(c.model || (c.models && c.models.length));
-    });
-    if (!list.length) return null;
-    list.sort(function (a, b) {
-        if ((b.priority || 0) !== (a.priority || 0)) return (b.priority || 0) - (a.priority || 0);
-        return (b.lastOkAt || 0) - (a.lastOkAt || 0);
-    });
-    return list[0];
-}
-
-/** 按目标渠道重写请求体（跨供应商也能工作） */
-function buildBodyForChannel(channel, body) {
-    const provider = PROVIDER_MAP[channel.provider];
-    const out = Object.assign({}, body);
-    const prevProvider = body.chat_completion_source;
-
-    out.chat_completion_source = channel.provider;
-    if (channel.model) out.model = channel.model;
-
-    // 清掉上一个供应商特有的字段，避免后端误用
-    if (prevProvider !== channel.provider) {
-        delete out.custom_url;
-        delete out.reverse_proxy;
-        delete out.proxy_password;
-        delete out.secret_id;
-        delete out.azure_base_url;
-        delete out.azure_deployment_name;
-        delete out.azure_api_version;
-        delete out.siliconflow_endpoint;
-        delete out.minimax_endpoint;
-        delete out.zai_endpoint;
-        delete out.pollinations_endpoint;
-        delete out.workers_ai_account_id;
-        delete out.vertexai_region;
-        delete out.custom_include_headers;
-    }
-
-    if (provider && provider.key === 'custom') {
-        out.custom_url = channel.baseUrl || '';
-    } else if (provider && provider.proxy) {
-        out.reverse_proxy = channel.baseUrl || '';
-        if (channel.keyMode === 'proxy') {
-            const k = resolveActiveKey(channel);
-            out.proxy_password = (k && k.value) || '';
-        }
-    } else if (provider && provider.url) {
-        out[provider.url.field] = channel.baseUrl || '';
-    }
-
-    if (channel.extra && typeof channel.extra === 'object') {
-        for (const k of Object.keys(channel.extra)) {
-            if (k === 'chat_completion_source') continue;
-            out[k] = channel.extra[k];
-        }
-    }
-    return out;
-}
-
-function maskKey(value) {
-    const s = String(value || '');
-    if (!s) return '空';
-    if (s.length <= 10) return '已设置';
-    return s.slice(0, 6) + '...' + s.slice(-4);
-}
-
-/* ---------------- 响应包装：用量统计 ---------------- */
-
-function hookResponse(resp, channel, body) {
-    if (!getState().settings.statsEnabled) return resp;
-    const isStream = body && body.stream === true;
     const meta = {
-        model: (body && body.model) || '',
-        channelName: channel && channel.name ? channel.name : '',
-        channelId: channel && channel.id ? channel.id : '',
+        model: body.model || '',
+        channelId: (getActiveChannel() || {}).id || '',
+        channelName: (getActiveChannel() || {}).name || '',
         promptGuess: estimateTokens(collectPromptText(body)),
     };
 
-    if (isStream) return wrapStream(resp, meta);
-
-    try {
-        resp.clone().json().then(function (data) {
-            const usage = extractUsage(data) || {
-                prompt: meta.promptGuess,
-                completion: estimateTokens(collectCompletionText(data)),
-            };
-            finishUsage(Object.assign({}, meta, { usage: usage, status: resp.status }));
-        }).catch(function () { });
-    } catch (e) { }
-    return resp;
-}
-
-function wrapStream(resp, meta) {
-    if (!resp.body || typeof resp.body.tee !== 'function') return resp;
-    let pair;
-    try {
-        pair = resp.body.tee();
-    } catch (e) {
-        return resp;
+    if (body.stream === true) {
+        if (!response.body || typeof response.body.tee !== 'function') return;
+        let pair;
+        try {
+            pair = response.body.tee();
+        } catch (e) {
+            return;
+        }
+        meterStream(pair[1], meta).catch(function () { });
+        try {
+            // 把内容原样交还调用方，只替换 body 的可读流
+            return new Response(pair[0], {
+                status: response.status,
+                statusText: response.statusText,
+                headers: response.headers,
+            });
+        } catch (e) {
+            return;
+        }
     }
-    meterStream(pair[1], meta).catch(function () { });
-    try {
-        return new Response(pair[0], {
-            status: resp.status,
-            statusText: resp.statusText,
-            headers: resp.headers,
-        });
-    } catch (e) {
-        return resp;
-    }
+
+    response.clone().json().then(function (data) {
+        const usage = extractUsage(data) || {
+            prompt: meta.promptGuess,
+            completion: estimateTokens(collectCompletionText(data)),
+        };
+        finishUsage(meta, usage);
+    }).catch(function () { });
 }
 
 async function meterStream(stream, meta) {
     const reader = stream.getReader();
-    const DecoderCtor = hostWin().TextDecoder || TextDecoder;
-    const decoder = new DecoderCtor();
+    const Decoder = hostWin().TextDecoder || TextDecoder;
+    const decoder = new Decoder();
     let buffer = '';
     let text = '';
     let usage = null;
+
     try {
         while (true) {
-            const r = await reader.read();
-            if (r.done) break;
-            buffer += decoder.decode(r.value, { stream: true });
-            let idx;
-            while ((idx = buffer.indexOf('\n')) !== -1) {
-                const line = buffer.slice(0, idx).trim();
-                buffer = buffer.slice(idx + 1);
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            buffer += decoder.decode(chunk.value, { stream: true });
+            let index;
+            while ((index = buffer.indexOf('\n')) !== -1) {
+                const line = buffer.slice(0, index).trim();
+                buffer = buffer.slice(index + 1);
                 if (line.indexOf('data:') !== 0) continue;
                 const raw = line.slice(5).trim();
                 if (!raw || raw === '[DONE]') continue;
                 try {
                     const parsed = JSON.parse(raw);
-                    const u = extractUsage(parsed);
-                    if (u) usage = u;
+                    const found = extractUsage(parsed);
+                    if (found) usage = found;
                     const delta = parsed && parsed.choices && parsed.choices[0] && parsed.choices[0].delta;
                     if (delta && typeof delta.content === 'string') text += delta.content;
                     if (delta && typeof delta.reasoning_content === 'string') text += delta.reasoning_content;
@@ -1967,163 +1603,160 @@ async function meterStream(stream, meta) {
             }
         }
     } catch (e) { /* 用户中断 */ }
-    finishUsage(Object.assign({}, meta, {
-        usage: usage || { prompt: meta.promptGuess, completion: estimateTokens(text) },
-        status: 200,
-    }));
+
+    finishUsage(meta, usage || { prompt: meta.promptGuess, completion: estimateTokens(text) });
 }
 
-function finishUsage(info) {
-    const cost = computeCost(info.model, info.usage.prompt, info.usage.completion, getState().prices);
+function finishUsage(meta, usage) {
     const entry = {
         ts: Date.now(),
-        model: info.model || 'unknown',
-        channelId: info.channelId || '',
-        channelName: info.channelName || '',
-        prompt: info.usage.prompt,
-        completion: info.usage.completion,
-        cost: cost,
-        status: info.status,
-        ok: true,
+        model: meta.model || 'unknown',
+        channelId: meta.channelId || '',
+        channelName: meta.channelName || '',
+        prompt: usage.prompt,
+        completion: usage.completion,
+        cost: computeCost(meta.model, usage.prompt, usage.completion, getState().prices),
     };
     recordUsage(entry);
-    emitHostEvent('usage', entry);
-    notifyUI('usage');
+    notifyStats(entry);
 }
 
 function collectPromptText(body) {
-    try {
-        const msgs = body && body.messages;
-        if (!Array.isArray(msgs)) return '';
-        return msgs.map(function (m) {
-            if (!m) return '';
-            if (typeof m.content === 'string') return m.content;
-            if (Array.isArray(m.content)) {
-                return m.content.map(function (part) {
-                    return part && part.type === 'text' ? part.text : '';
-                }).join('');
+    const messages = body && body.messages;
+    if (!Array.isArray(messages)) return '';
+    let out = '';
+    for (const message of messages) {
+        if (!message) continue;
+        if (typeof message.content === 'string') out += message.content + '\n';
+        else if (Array.isArray(message.content)) {
+            for (const part of message.content) {
+                if (part && part.type === 'text') out += part.text + '\n';
             }
-            return '';
-        }).join('\n');
-    } catch (e) {
-        return '';
+        }
     }
+    return out;
 }
 
 function collectCompletionText(data) {
-    try {
-        const choice = data && data.choices && data.choices[0];
-        if (!choice) return '';
-        return (choice.message && choice.message.content) || choice.text || '';
-    } catch (e) {
-        return '';
-    }
+    const choice = data && data.choices && data.choices[0];
+    if (!choice) return '';
+    return (choice.message && choice.message.content) || choice.text || '';
 }
 
 
 // ===== MODULE: ui-styles.js =====
 /* ============================================================
- * 样式：尽量沿用酒馆主题变量，深浅色自动适配
+ * 样式：紧凑、图标优先、跟随酒馆主题
  * ============================================================ */
 
 const STYLE_TEXT = `
-.stam-panel{display:flex;flex-direction:column;gap:10px;font-size:calc(var(--mainFontSize, 15px) * .95);color:var(--SmartThemeBodyColor,#ddd);}
-.stam-panel *{box-sizing:border-box;}
-.stam-hidden{display:none !important;}
-.stam-native-locked{display:none !important;}
+.stam-native-hidden{display:none !important}
+.stam-panel{display:flex;flex-direction:column;gap:8px;color:inherit;font-size:.95em;line-height:1.45}
+.stam-panel *{box-sizing:border-box}
 
-.stam-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
-.stam-head h3{margin:0;font-size:1.05em;font-weight:600;}
-.stam-spacer{flex:1;}
-.stam-muted{opacity:.65;font-size:.86em;line-height:1.5;}
-.stam-tiny{font-size:.78em;opacity:.7;}
+.stam-hd{display:flex;align-items:center;gap:8px;min-width:0}
+.stam-hd-main{flex:1;min-width:0}
+.stam-hd-title{font-weight:600;font-size:1em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stam-hd-sub{font-size:.75em;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stam-hd-actions{display:flex;gap:4px;flex:0 0 auto}
 
-.stam-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:5px 10px;border-radius:8px;
-  border:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.18));background:var(--SmartThemeBlurTintColor,rgba(255,255,255,.06));
-  color:inherit;cursor:pointer;font-size:.9em;line-height:1.4;transition:background .15s,border-color .15s,transform .05s;white-space:nowrap;}
-.stam-btn:hover{background:var(--SmartThemeQuoteColor,rgba(255,255,255,.12));}
-.stam-btn:active{transform:scale(.97);}
-.stam-btn[disabled]{opacity:.45;cursor:not-allowed;}
-.stam-btn.stam-primary{border-color:var(--SmartThemeUnderlineColor,#6aa9ff);background:color-mix(in srgb,var(--SmartThemeUnderlineColor,#6aa9ff) 22%,transparent);}
-.stam-btn.stam-danger{border-color:#d26060;color:#ffb3b3;}
-.stam-btn.stam-ghost{background:transparent;border-color:transparent;padding:4px 6px;}
-.stam-btn.stam-sm{padding:3px 7px;font-size:.82em;border-radius:6px;}
+.stam-icon{width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;
+  border:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.18));border-radius:8px;background:transparent;
+  color:inherit;cursor:pointer;padding:0;transition:background .12s,border-color .12s,opacity .12s}
+.stam-icon:hover{background:rgba(127,127,127,.16)}
+.stam-icon:active{transform:scale(.96)}
+.stam-icon[disabled]{opacity:.4;cursor:default}
+.stam-icon.stam-accent{border-color:var(--SmartThemeUnderlineColor,#5f9bff);color:var(--SmartThemeUnderlineColor,#8db6ff)}
 
-.stam-card{border:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.14));border-radius:10px;
-  background:var(--SmartThemeBlurTintColor,rgba(0,0,0,.16));padding:10px;display:flex;flex-direction:column;gap:8px;}
-.stam-card.stam-active{border-color:var(--SmartThemeUnderlineColor,#6aa9ff);box-shadow:0 0 0 1px color-mix(in srgb,var(--SmartThemeUnderlineColor,#6aa9ff) 45%,transparent) inset;}
+.stam-dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:#8a8a8a}
+.stam-dot.ok{background:#4ec97a}
+.stam-dot.warn{background:#e8b13d}
+.stam-dot.bad{background:#e05a5a}
 
-.stam-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
-.stam-row.stam-tight{gap:4px;}
-.stam-col{display:flex;flex-direction:column;gap:4px;}
+.stam-tabs{display:flex;gap:2px;border-bottom:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.14))}
+.stam-tab{flex:1;padding:6px 4px;font-size:.86em;text-align:center;color:inherit;background:none;border:0;
+  border-bottom:2px solid transparent;opacity:.6;cursor:pointer}
+.stam-tab.on{opacity:1;border-bottom-color:var(--SmartThemeUnderlineColor,#5f9bff)}
 
-.stam-dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:#888;}
-.stam-dot.stam-ok{background:#4ec97a;box-shadow:0 0 6px rgba(78,201,122,.7);}
-.stam-dot.stam-warn{background:#e8b13d;}
-.stam-dot.stam-bad{background:#e05a5a;}
-.stam-dot.stam-idle{background:#888;}
+.stam-body{display:flex;flex-direction:column;gap:6px;min-height:40px}
 
-.stam-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;font-size:.76em;
-  border:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.16));background:rgba(127,127,127,.12);}
-.stam-chip.stam-accent{border-color:var(--SmartThemeUnderlineColor,#6aa9ff);color:var(--SmartThemeUnderlineColor,#8db6ff);}
+.stam-item{display:flex;align-items:center;gap:8px;padding:7px 8px;cursor:pointer;
+  border:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.13));border-radius:9px}
+.stam-item:hover{background:rgba(127,127,127,.1)}
+.stam-item.on{border-color:var(--SmartThemeUnderlineColor,#5f9bff);background:color-mix(in srgb,var(--SmartThemeUnderlineColor,#5f9bff) 12%,transparent)}
+.stam-item-main{flex:1;min-width:0}
+.stam-item-title{font-size:.92em;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stam-item-sub{font-size:.74em;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stam-item-actions{display:flex;gap:4px;flex:0 0 auto}
 
-.stam-input,.stam-select,.stam-textarea{width:100%;padding:6px 8px;border-radius:7px;font-size:.9em;color:inherit;
-  border:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.18));background:var(--black30a,rgba(0,0,0,.25));outline:none;}
-.stam-input:focus,.stam-select:focus,.stam-textarea:focus{border-color:var(--SmartThemeUnderlineColor,#6aa9ff);}
-.stam-textarea{min-height:68px;resize:vertical;font-family:ui-monospace,Consolas,monospace;}
-.stam-field{display:flex;flex-direction:column;gap:3px;}
-.stam-field > label{font-size:.82em;opacity:.8;}
-.stam-grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
-@media (max-width:560px){.stam-grid2{grid-template-columns:1fr;}}
+.stam-empty{opacity:.55;font-size:.85em;text-align:center;padding:16px 0}
 
-.stam-tabs{display:flex;gap:4px;border-bottom:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.14));flex-wrap:wrap;}
-.stam-tab{padding:5px 9px;cursor:pointer;border-radius:8px 8px 0 0;font-size:.88em;opacity:.7;}
-.stam-tab.stam-on{opacity:1;background:var(--SmartThemeBlurTintColor,rgba(255,255,255,.08));border-bottom:2px solid var(--SmartThemeUnderlineColor,#6aa9ff);}
+.stam-stats{display:flex;gap:6px}
+.stam-stat{flex:1;text-align:center;padding:8px 2px;border-radius:9px;background:rgba(127,127,127,.1);min-width:0}
+.stam-stat b{display:block;font-size:.98em;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stam-stat span{font-size:.72em;opacity:.6}
 
-.stam-ch{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;padding:7px 9px;border-radius:9px;
-  border:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.12));cursor:pointer;}
-.stam-ch:hover{background:rgba(127,127,127,.1);}
-.stam-ch.stam-active{background:color-mix(in srgb,var(--SmartThemeUnderlineColor,#6aa9ff) 14%,transparent);border-color:var(--SmartThemeUnderlineColor,#6aa9ff);}
-.stam-ch-name{font-weight:600;font-size:.95em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.stam-ch-meta{font-size:.76em;opacity:.65;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.stam-bars{display:flex;align-items:flex-end;gap:3px;height:56px;padding:0 1px}
+.stam-bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:3px;min-width:0}
+.stam-bar i{display:block;width:100%;border-radius:3px 3px 0 0;background:var(--SmartThemeUnderlineColor,#5f9bff);opacity:.7;min-height:2px}
+.stam-bar span{font-size:.62em;opacity:.5;text-align:center;white-space:nowrap}
 
-.stam-key{display:grid;grid-template-columns:auto 1fr auto;gap:6px;align-items:center;padding:5px 7px;border-radius:7px;background:rgba(127,127,127,.08);}
-.stam-key.stam-dead{opacity:.55;}
+.stam-list{display:flex;flex-direction:column;gap:3px;font-size:.78em;max-height:150px;overflow:auto}
+.stam-list-row{display:flex;gap:8px;align-items:baseline;opacity:.8}
+.stam-list-row b{font-weight:500;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stam-list-row span{opacity:.65;flex:0 0 auto}
 
-.stam-switch{position:relative;width:34px;height:18px;border-radius:999px;background:rgba(127,127,127,.35);cursor:pointer;flex:0 0 auto;transition:background .15s;}
-.stam-switch::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s;}
-.stam-switch.stam-on{background:var(--SmartThemeUnderlineColor,#5f9bff);}
-.stam-switch.stam-on::after{transform:translateX(16px);}
+.stam-row{display:flex;align-items:center;gap:8px;justify-content:space-between;min-height:34px}
+.stam-row > span{font-size:.9em}
+.stam-actions{display:flex;gap:6px;flex-wrap:wrap}
 
-.stam-bars{display:flex;align-items:flex-end;gap:4px;height:64px;padding:4px 0;}
-.stam-bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px;min-width:0;}
-.stam-bar i{display:block;width:100%;border-radius:3px 3px 0 0;background:var(--SmartThemeUnderlineColor,#5f9bff);opacity:.75;min-height:2px;}
-.stam-bar span{font-size:.62em;opacity:.6;white-space:nowrap;transform:scale(.9);}
+.stam-switch{position:relative;width:36px;height:20px;border-radius:999px;background:rgba(127,127,127,.35);cursor:pointer;flex:0 0 auto;transition:background .15s}
+.stam-switch::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
+.stam-switch.on{background:var(--SmartThemeUnderlineColor,#5f9bff)}
+.stam-switch.on::after{transform:translateX(16px)}
 
-.stam-kv{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:.85em;}
-.stam-kv b{font-weight:500;opacity:.7;}
+.stam-sep{height:1px;background:var(--SmartThemeBorderColor,rgba(255,255,255,.12));margin:2px 0}
 
-.stam-modal-mask{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:30000;display:flex;align-items:center;justify-content:center;padding:12px;}
-.stam-modal{width:min(620px,100%);max-height:88vh;overflow:auto;border-radius:14px;padding:14px;
-  background:var(--SmartThemeBlurTintColor,#1e1e22);border:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.18));
-  box-shadow:0 18px 50px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:10px;color:var(--SmartThemeBodyColor,#ddd);}
-.stam-modal-head{display:flex;align-items:center;gap:8px;}
-.stam-modal-head h4{margin:0;font-size:1em;}
-.stam-modal-foot{display:flex;justify-content:flex-end;gap:8px;padding-top:4px;}
+.stam-mask{position:fixed;inset:0;z-index:30000;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:10px}
+.stam-modal{width:min(520px,100%);max-height:88vh;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:14px;
+  border-radius:14px;background:var(--SmartThemeBlurTintColor,#202024);
+  border:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.18));color:var(--SmartThemeBodyColor,#ddd)}
+.stam-modal-hd{display:flex;align-items:center;gap:8px}
+.stam-modal-hd b{flex:1;font-size:1em;font-weight:600}
+.stam-field{display:flex;flex-direction:column;gap:4px}
+.stam-field label{font-size:.76em;opacity:.65}
 
-.stam-toast-host{position:fixed;right:14px;bottom:14px;z-index:31000;display:flex;flex-direction:column;gap:6px;pointer-events:none;}
-.stam-toast{max-width:320px;padding:7px 11px;border-radius:9px;font-size:.85em;background:rgba(20,20,24,.94);color:#eee;
-  border:1px solid rgba(255,255,255,.16);box-shadow:0 6px 20px rgba(0,0,0,.4);animation:stam-in .18s ease-out;}
-.stam-toast-error{border-color:#a54b4b;}
-.stam-toast-warning{border-color:#a5843b;}
-.stam-toast-success{border-color:#3f7a56;}
-@keyframes stam-in{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:none;}}
+.stam-input,.stam-select,.stam-textarea{width:100%;padding:7px 9px;font-size:.9em;color:inherit;
+  border:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.18));border-radius:8px;
+  background:rgba(0,0,0,.22);outline:none}
+.stam-input:focus,.stam-select:focus,.stam-textarea:focus{border-color:var(--SmartThemeUnderlineColor,#5f9bff)}
+.stam-textarea{min-height:64px;resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:.82em}
+.stam-grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 
-.stam-log{max-height:150px;overflow:auto;font-size:.78em;font-family:ui-monospace,Consolas,monospace;
-  background:rgba(0,0,0,.2);border-radius:7px;padding:6px;}
-.stam-log div{padding:1px 0;opacity:.85;}
-.stam-log div.stam-warn{color:#e8b13d;}
-.stam-log div.stam-error{color:#e07a7a;}
+.stam-seg{display:flex;border:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.18));border-radius:8px;overflow:hidden}
+.stam-seg button{flex:1;padding:6px 4px;font-size:.82em;color:inherit;background:none;border:0;cursor:pointer;opacity:.65}
+.stam-seg button.on{opacity:1;background:color-mix(in srgb,var(--SmartThemeUnderlineColor,#5f9bff) 22%,transparent)}
+
+.stam-key{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;background:rgba(127,127,127,.1)}
+.stam-key-main{flex:1;min-width:0}
+.stam-key-title{font-size:.86em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stam-key-sub{font-size:.72em;opacity:.5;font-family:ui-monospace,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stam-key.off{opacity:.45}
+
+.stam-toast-host{position:fixed;right:12px;bottom:12px;z-index:31000;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.stam-toast{max-width:280px;padding:7px 11px;border-radius:9px;font-size:.85em;color:#eee;
+  background:rgba(24,24,28,.95);border:1px solid rgba(255,255,255,.16);box-shadow:0 6px 20px rgba(0,0,0,.4)}
+.stam-toast.error{border-color:#a54b4b}
+.stam-toast.success{border-color:#3f7a56}
+
+@media (max-width:520px){
+  .stam-panel{font-size:1em}
+  .stam-hd-sub{display:none}
+  .stam-icon{width:34px;height:34px}
+  .stam-tab{padding:8px 4px}
+  .stam-modal{width:100%;max-height:92vh;padding:12px}
+  .stam-toast{max-width:70vw}
+}
 `;
 
 function injectStyles() {
@@ -2134,29 +1767,32 @@ function injectStyles() {
         node.id = APP.STYLE_ID;
         doc.head.appendChild(node);
     }
-    if (node.textContent !== STYLE_TEXT) node.textContent = STYLE_TEXT;
+    node.textContent = STYLE_TEXT;
 }
 
 
 // ===== MODULE: ui-panel.js =====
 /* ============================================================
- * 主面板：接管酒馆「API」设置页
+ * 主面板
+ * 结构只建一次，之后只做局部更新；抽屉没打开时不做任何 DOM 工作。
  * ============================================================ */
 
-const uiState = {
-    tab: 'channels',
-    mounted: false,
-    busy: new Set(),
-    expandedPrices: false,
-    logOpen: false,
-};
+const ui = { tab: 'channels', mounted: false, dirty: true, busy: '', frame: 0 };
+let els = null;
 
-let panelRenderTimer = 0;
+function raf(fn) {
+    const win = hostWin();
+    if (win.requestAnimationFrame) return win.requestAnimationFrame(fn);
+    return setTimeout(fn, 16);
+}
 
-function notifyUI(reason) {
-    if (!uiState.mounted) return;
-    clearTimeout(panelRenderTimer);
-    panelRenderTimer = setTimeout(function () { renderPanel(); }, 60);
+function isDrawerOpen() {
+    const root = nativeApiRoot();
+    if (!root) return false;
+    if (root.classList.contains('openDrawer')) return true;
+    const drawer = root.closest('.drawer');
+    if (drawer && drawer.classList.contains('openDrawer')) return true;
+    return root.getBoundingClientRect().height > 0;
 }
 
 /* ---------------- 挂载 ---------------- */
@@ -2166,19 +1802,19 @@ function mountPanel() {
     if (!root) return false;
     let panel = root.querySelector('#' + APP.PANEL_ID);
     if (!panel) {
-        panel = el('div', { id: APP.PANEL_ID, class: 'stam-panel' });
+        panel = buildSkeleton();
         root.insertBefore(panel, root.firstChild);
     }
-    uiState.mounted = true;
-    hideNativeSettings(true);
-    try {
-        renderPanel();
-    } catch (err) {
-        // 渲染失败就把原生界面还回去，绝不让用户失去入口
-        console.error('[ST-API] 面板渲染失败，已还原原生设置', err);
-        hideNativeSettings(false);
-        throw err;
-    }
+    els = {
+        root: panel,
+        dot: panel.querySelector('[data-role="dot"]'),
+        title: panel.querySelector('[data-role="title"]'),
+        sub: panel.querySelector('[data-role="sub"]'),
+        body: panel.querySelector('[data-role="body"]'),
+    };
+    ui.mounted = true;
+    hideNativeSettings();
+    renderAll();
     return true;
 }
 
@@ -2187,476 +1823,442 @@ function unmountPanel() {
     if (!root) return;
     const panel = root.querySelector('#' + APP.PANEL_ID);
     if (panel && panel.parentNode) panel.parentNode.removeChild(panel);
-    hideNativeSettings(false);
-    uiState.mounted = false;
+    els = null;
+    ui.mounted = false;
+    hideNativeSettings();
+}
+
+function buildSkeleton() {
+    const panel = el('div', { id: APP.PANEL_ID, class: 'stam-panel' });
+    panel.appendChild(el('div', { class: 'stam-hd' }, [
+        el('span', { class: 'stam-dot', dataset: { role: 'dot' } }),
+        el('div', { class: 'stam-hd-main' }, [
+            el('div', { class: 'stam-hd-title', dataset: { role: 'title' }, text: 'API 管理器' }),
+            el('div', { class: 'stam-hd-sub', dataset: { role: 'sub' } }),
+        ]),
+        el('div', { class: 'stam-hd-actions' }, [
+            iconButton('plug', '测试当前渠道', 'test'),
+            iconButton('plus', '新建渠道', 'new', true),
+        ]),
+    ]));
+    panel.appendChild(el('div', { class: 'stam-tabs' }, [
+        tabButton('channels', '渠道'),
+        tabButton('usage', '用量'),
+        tabButton('settings', '设置'),
+    ]));
+    panel.appendChild(el('div', { class: 'stam-body', dataset: { role: 'body' } }));
+    panel.addEventListener('click', onPanelClick);
+    return panel;
+}
+
+function iconButton(icon, title, action, accent) {
+    return el('button', {
+        class: 'stam-icon' + (accent ? ' stam-accent' : ''),
+        title: title,
+        dataset: { action: action },
+        type: 'button',
+    }, [el('i', { class: 'fa-solid fa-' + icon })]);
+}
+
+function tabButton(tab, label) {
+    return el('button', {
+        class: 'stam-tab' + (ui.tab === tab ? ' on' : ''),
+        dataset: { action: 'tab', tab: tab },
+        type: 'button',
+        text: label,
+    });
+}
+
+/* ---------------- 事件 ---------------- */
+
+const actions = {
+    tab: function (node) {
+        const tab = node.dataset.tab;
+        if (!tab || tab === ui.tab) return;
+        ui.tab = tab;
+        renderBody();
+        syncTabs();
+    },
+    new: function () { openChannelEditor(null); },
+    edit: function (node) { openChannelEditor(getChannel(node.dataset.id)); },
+    toggle: function (node) {
+        const channel = getChannel(node.dataset.id);
+        if (!channel) return;
+        channel.enabled = !channel.enabled;
+        saveState(true);
+        renderBody();
+    },
+    test: function (node) { testChannel(node.dataset.id || (getActiveChannel() || {}).id); },
+    switch: function (node) { switchToChannel(getChannel(node.dataset.id)); },
+    'toggle-ui': function () { toggleUi(); },
+    'toggle-stats': function () {
+        const settings = getState().settings;
+        settings.statsEnabled = !settings.statsEnabled;
+        saveState(true);
+        renderBody();
+    },
+    export: exportFlow,
+    import: openImportDialog,
+    update: checkForUpdate,
+    prices: openPriceDialog,
+    clear: function () {
+        openConfirm('清空用量数据？', function () {
+            getState().stats = deepClone(DEFAULT_STATE.stats);
+            saveState(true);
+            renderBody();
+            toast('已清空', 'success');
+        });
+    },
+};
+
+function onPanelClick(event) {
+    const node = event.target.closest('[data-action]');
+    if (!node || !els || !els.root.contains(node)) return;
+    const handler = actions[node.dataset.action];
+    if (!handler) return;
+    event.preventDefault();
+    event.stopPropagation();
+    handler(node);
+}
+
+function syncTabs() {
+    if (!els) return;
+    const tabs = els.root.querySelectorAll('.stam-tab');
+    for (let i = 0; i < tabs.length; i++) {
+        tabs[i].classList.toggle('on', tabs[i].dataset.tab === ui.tab);
+    }
 }
 
 /* ---------------- 渲染 ---------------- */
 
+function renderAll() {
+    if (!ui.mounted || !els) return;
+    patchHeader();
+    renderBody();
+    syncTabs();
+    ui.dirty = false;
+}
+
 function renderPanel() {
-    const host = $('#' + APP.PANEL_ID);
-    if (!host) return;
-    const scrollTop = host.scrollTop;
-    const frag = hostDoc().createDocumentFragment();
-
-    frag.appendChild(renderHeader());
-
-    const tabs = el('div', { class: 'stam-tabs' }, [
-        tabBtn('channels', '渠道'),
-        tabBtn('usage', '用量'),
-        tabBtn('settings', '设置'),
-    ]);
-    frag.appendChild(tabs);
-
-    if (uiState.tab === 'channels') frag.appendChild(renderChannelsTab());
-    else if (uiState.tab === 'usage') frag.appendChild(renderUsageTab());
-    else frag.appendChild(renderSettingsTab());
-
-    host.textContent = '';
-    host.appendChild(frag);
-    host.scrollTop = scrollTop;
+    renderAll();
 }
 
-function tabBtn(key, label) {
-    return el('div', {
-        class: 'stam-tab' + (uiState.tab === key ? ' stam-on' : ''),
-        text: label,
-        onclick: function () {
-            if (uiState.tab === key) return;
-            uiState.tab = key;
-            renderPanel();
-        },
-    });
-}
-
-function statusDotClass(channel) {
-    if (!channel) return 'stam-dot stam-idle';
-    const now = Date.now();
-    if (channel.cooldownUntil && channel.cooldownUntil > now) return 'stam-dot stam-warn';
-    if (channel.lastError) return 'stam-dot stam-bad';
-    if (channel.lastOkAt) return 'stam-dot stam-ok';
-    return 'stam-dot stam-idle';
-}
-
-function renderHeader() {
-    const ch = getActiveChannel();
-    const provider = ch ? PROVIDER_MAP[ch.provider] : null;
-
-    const left = el('div', { class: 'stam-row stam-tight', style: { minWidth: '0' } });
-    left.appendChild(el('div', { class: 'stam-dot ' + (ch ? statusDotClass(ch).replace('stam-dot ', '') : 'stam-idle') }));
-
-    if (ch) {
-        left.appendChild(el('div', { class: 'stam-ch-name', text: ch.name }));
-        if (provider) left.appendChild(el('span', { class: 'stam-chip stam-accent', text: provider.label }));
-        if (ch.model) left.appendChild(el('span', { class: 'stam-chip', text: ch.model }));
-        left.appendChild(el('span', { class: 'stam-tiny', text: ch.latency ? fmtMs(ch.latency) : '未测速' }));
-    } else {
-        left.appendChild(el('div', { class: 'stam-ch-name', text: '还没有配置任何渠道' }));
+function patchHeader() {
+    if (!els) return;
+    const channel = getActiveChannel();
+    els.dot.className = 'stam-dot ' + (channel ? statusClass(channel) : '');
+    els.title.textContent = channel ? channel.name : 'API 管理器';
+    if (!channel) {
+        els.sub.textContent = '尚未配置渠道';
+        return;
     }
+    const provider = PROVIDER_MAP[channel.provider];
+    const parts = [];
+    if (channel.model) parts.push(channel.model);
+    if (provider) parts.push(provider.label);
+    els.sub.textContent = parts.join(' · ');
+}
 
-    const right = el('div', { class: 'stam-row stam-tight' }, [
-        el('button', {
-            class: 'stam-btn stam-sm',
-            text: '测试',
-            disabled: !ch,
-            title: '向当前渠道发起连通性测试并拉取模型列表',
-            onclick: function () { testChannelFlow(ch, this); },
-        }),
-        el('button', {
-            class: 'stam-btn stam-sm',
-            text: '新建渠道',
-            onclick: function () { openChannelEditor(null); },
-        }),
-    ]);
+function statusClass(channel) {
+    if (channel.lastError) return 'bad';
+    if (channel.lastOkAt) return 'ok';
+    if (channel.latency) return 'warn';
+    return '';
+}
 
-    return el('div', { class: 'stam-head' }, [left, el('div', { class: 'stam-spacer' }), right]);
+function renderBody() {
+    if (!els) return;
+    const body = els.body;
+    if (!isDrawerOpen()) {
+        ui.dirty = true;
+        return;
+    }
+    body.textContent = '';
+    if (ui.tab === 'usage') body.appendChild(buildUsage());
+    else if (ui.tab === 'settings') body.appendChild(buildSettings());
+    else body.appendChild(buildChannels());
+    ui.dirty = false;
 }
 
 /* ---------------- 渠道页 ---------------- */
 
-function renderChannelsTab() {
-    const wrap = el('div', { class: 'stam-col', style: { gap: '8px' } });
+function buildChannels() {
+    const wrap = el('div', { class: 'stam-body' });
     const channels = getChannels();
     const activeId = getState().activeChannelId;
 
     if (!channels.length) {
-        wrap.appendChild(el('div', { class: 'stam-card' }, [
-            el('div', { class: 'stam-ch-name', text: '开始配置你的第一条渠道' }),
-            el('div', { class: 'stam-muted', text: '渠道 = 一个「供应商 + 地址 + 密钥池 + 模型」的组合。配置好之后，酒馆的所有请求都会自动使用它；其他插件读取到的仍然是酒馆原生设置。' }),
-            el('div', { class: 'stam-row' }, [
-                el('button', { class: 'stam-btn stam-primary', text: '新建渠道', onclick: function () { openChannelEditor(null); } }),
-                el('button', { class: 'stam-btn', text: '导入配置', onclick: openImportDialog }),
+        wrap.appendChild(el('div', { class: 'stam-empty', text: '还没有渠道' }));
+        wrap.appendChild(el('div', { class: 'stam-actions' }, [
+            el('button', { class: 'stam-icon stam-accent', type: 'button', dataset: { action: 'new' }, title: '新建渠道' }, [
+                el('i', { class: 'fa-solid fa-plus' }),
             ]),
-            el('div', { class: 'stam-muted', text: '提示：如果你只是想让多个密钥自动轮换，也可以先建一个渠道，把密钥逐个加进去。' }),
+            el('button', { class: 'stam-icon', type: 'button', dataset: { action: 'import' }, title: '导入配置' }, [
+                el('i', { class: 'fa-solid fa-file-import' }),
+            ]),
+        ]));
+        return wrap;
+    }
+
+    for (const channel of channels) {
+        const provider = PROVIDER_MAP[channel.provider];
+        const sub = [provider ? provider.label : channel.provider, channel.model, shortHost(channel.baseUrl)]
+            .filter(Boolean).join(' · ');
+        wrap.appendChild(el('div', {
+            class: 'stam-item' + (channel.id === activeId ? ' on' : ''),
+            dataset: { action: 'switch', id: channel.id },
+            title: '切换到该渠道',
+        }, [
+            el('span', { class: 'stam-dot ' + statusClass(channel) }),
+            el('div', { class: 'stam-item-main' }, [
+                el('div', { class: 'stam-item-title', text: channel.name }),
+                el('div', { class: 'stam-item-sub', text: sub }),
+            ]),
+            el('div', { class: 'stam-item-actions' }, [
+                el('button', {
+                    class: 'stam-icon' + (channel.enabled ? '' : ' off'),
+                    type: 'button',
+                    title: channel.enabled ? '停用' : '启用',
+                    dataset: { action: 'toggle', id: channel.id },
+                }, [el('i', { class: 'fa-solid fa-power-off' })]),
+                el('button', {
+                    class: 'stam-icon', type: 'button', title: '编辑',
+                    dataset: { action: 'edit', id: channel.id },
+                }, [el('i', { class: 'fa-solid fa-pen' })]),
+            ]),
         ]));
     }
 
-    for (const ch of channels) {
-        wrap.appendChild(renderChannelCard(ch, ch.id === activeId));
-    }
-
-    if (channels.length) {
-        wrap.appendChild(el('div', { class: 'stam-row' }, [
-            el('button', { class: 'stam-btn stam-sm', text: '新建渠道', onclick: function () { openChannelEditor(null); } }),
-            el('button', { class: 'stam-btn stam-sm', text: '导入', onclick: openImportDialog }),
-            el('button', { class: 'stam-btn stam-sm', text: '导出', onclick: exportFlow }),
-            el('div', { class: 'stam-spacer' }),
-            el('span', { class: 'stam-tiny', text: channels.length + ' 条渠道' }),
-        ]));
-    }
+    wrap.appendChild(el('div', { class: 'stam-actions' }, [
+        el('button', { class: 'stam-icon', type: 'button', title: '导出配置', dataset: { action: 'export' } }, [
+            el('i', { class: 'fa-solid fa-file-export' }),
+        ]),
+        el('button', { class: 'stam-icon', type: 'button', title: '导入配置', dataset: { action: 'import' } }, [
+            el('i', { class: 'fa-solid fa-file-import' }),
+        ]),
+    ]));
     return wrap;
 }
 
-function renderChannelCard(ch, isActive) {
-    const provider = PROVIDER_MAP[ch.provider] || { label: ch.provider };
-    const keyCount = ch.keyMode === 'proxy' ? ch.keys.filter(function (k) { return k.enabled !== false; }).length : null;
-    const busy = uiState.busy.has(ch.id);
-
-    const title = el('div', { class: 'stam-ch-name', text: ch.name });
-    const meta = el('div', { class: 'stam-ch-meta' }, [
-        provider.label,
-        ch.model ? ' · ' + ch.model : '',
-        ch.baseUrl ? ' · ' + shortHost(ch.baseUrl) : '',
-        keyCount !== null ? ' · ' + keyCount + ' 个密钥' : '',
-        ch.latency ? ' · ' + fmtMs(ch.latency) : '',
-    ]);
-
-    const info = el('div', { class: 'stam-col', style: { minWidth: '0', gap: '2px' } }, [title, meta]);
-    if (ch.lastError) {
-        info.appendChild(el('div', { class: 'stam-tiny', style: { color: '#e08a8a' }, text: '上次失败：' + truncate(ch.lastError, 60) }));
-    }
-
-    const actions = el('div', { class: 'stam-row stam-tight' }, [
-        el('button', {
-            class: 'stam-btn stam-sm',
-            text: busy ? '测试中' : '测试',
-            disabled: busy,
-            onclick: function (ev) { ev.stopPropagation(); testChannelFlow(ch, this); },
-        }),
-        el('button', {
-            class: 'stam-btn stam-sm',
-            text: '编辑',
-            onclick: function (ev) { ev.stopPropagation(); openChannelEditor(ch); },
-        }),
-        el('div', {
-            class: 'stam-switch' + (ch.enabled ? ' stam-on' : ''),
-            title: ch.enabled ? '已启用（可参与故障转移）' : '已停用',
-            onclick: function (ev) {
-                ev.stopPropagation();
-                ch.enabled = !ch.enabled;
-                saveState(true);
-                renderPanel();
-            },
-        }),
-    ]);
-
-    const card = el('div', {
-        class: 'stam-ch' + (isActive ? ' stam-active' : ''),
-        onclick: function () { switchToChannel(ch); },
-        title: isActive ? '当前正在使用' : '点击切换到此渠道',
-    }, [el('div', { class: 'stam-dot ' + statusDotClass(ch).replace('stam-dot ', '') }), info, actions]);
-
-    return card;
-}
-
 function shortHost(url) {
+    if (!url) return '';
     try {
-        const u = new URL(url);
-        return u.host;
+        return new URL(url).host;
     } catch (e) {
-        return truncate(url, 24);
+        return truncate(url, 20);
     }
 }
 
-/** 切换渠道：写入原生设置 + 设为当前 */
-function switchToChannel(ch) {
-    if (!ch) return;
-    const res = applyChannel(ch);
-    if (!res.ok) {
-        toast(res.error, 'error');
+function switchToChannel(channel) {
+    if (!channel) return;
+    const result = applyChannel(channel);
+    if (!result.ok) {
+        toast(result.error, 'error');
         return;
     }
-    setActiveChannel(ch.id);
-    toast('已切换到「' + ch.name + '」', 'success');
-    addLog('切换到渠道：' + ch.name, 'info');
-    renderPanel();
-}
-
-/** 测试渠道：连通性 + 模型列表 */
-async function testChannelFlow(ch, btn) {
-    if (!ch || uiState.busy.has(ch.id)) return;
-    uiState.busy.add(ch.id);
-    if (btn) { btn.disabled = true; btn.textContent = '测试中'; }
-    try {
-        // 测试代理式渠道时，临时把它的密钥写进 oai_settings，测完恢复
-        const before = chatSettings() ? {
-            proxy_password: chatSettings().proxy_password,
-            reverse_proxy: chatSettings().reverse_proxy,
-        } : null;
-        const key = resolveActiveKey(ch);
-        if (ch.keyMode === 'proxy' && chatSettings()) {
-            chatSettings().proxy_password = (key && key.value) || '';
-            chatSettings().reverse_proxy = ch.baseUrl || '';
-        }
-        const result = await probeChannel(ch, key);
-        if (before && chatSettings()) {
-            chatSettings().proxy_password = before.proxy_password;
-            chatSettings().reverse_proxy = before.reverse_proxy;
-        }
-        applyProbeResult(ch, result);
-        if (result.ok) {
-            toast('连接成功' + (result.latency ? '（' + fmtMs(result.latency) + '）' : '') +
-                (result.models.length ? '，获取到 ' + result.models.length + ' 个模型' : ''), 'success');
-            if (result.models.length && !ch.model) {
-                openChannelEditor(ch);
-            }
-        } else {
-            toast('连接失败：' + result.error, 'error');
-            addLog('测试失败：' + ch.name + ' - ' + result.error, 'error');
-        }
-    } finally {
-        uiState.busy.delete(ch.id);
-        renderPanel();
-    }
+    setActiveChannel(channel.id);
+    patchHeader();
+    renderBody();
+    toast('已切换：' + channel.name, 'success');
 }
 
 /* ---------------- 用量页 ---------------- */
 
-function renderUsageTab() {
+function buildUsage() {
     const stats = getState().stats;
     const days = summarizeDays(stats, 7);
     const today = days[days.length - 1] || { requests: 0, prompt: 0, completion: 0, cost: 0 };
-    const total = stats.totals || { requests: 0, prompt: 0, completion: 0, cost: 0 };
-    const maxReq = Math.max.apply(null, days.map(function (d) { return d.requests; }).concat([1]));
+    const totals = stats.totals || { requests: 0, prompt: 0, completion: 0, cost: 0 };
+    const max = Math.max.apply(null, days.map(function (d) { return d.requests; }).concat([1]));
+    const wrap = el('div', { class: 'stam-body' });
 
-    const cards = el('div', { class: 'stam-card' }, [
-        el('div', { class: 'stam-row' }, [
-            statBlock('今日请求', fmtNum(today.requests) + ' 次'),
-            statBlock('今日 Token', fmtNum(today.prompt + today.completion)),
-            statBlock('今日花费', fmtCost(today.cost)),
-        ]),
-        el('div', { class: 'stam-bars' }, days.map(function (d) {
-            return el('div', { class: 'stam-bar', title: d.key + '：' + d.requests + ' 次 / ' + fmtCost(d.cost) }, [
-                el('i', { style: { height: Math.max(2, Math.round((d.requests / maxReq) * 52)) + 'px' } }),
-                el('span', { text: d.label }),
+    wrap.appendChild(el('div', { class: 'stam-stats' }, [
+        statBlock(fmtNum(today.requests), '今日次数'),
+        statBlock(fmtNum((today.prompt + today.completion) / 1000) + 'k', '今日 Token'),
+        statBlock(fmtCost(today.cost), '今日花费'),
+    ]));
+
+    wrap.appendChild(el('div', { class: 'stam-bars' }, days.map(function (day) {
+        return el('div', { class: 'stam-bar', title: day.key + ' · ' + day.requests + ' 次 · ' + fmtCost(day.cost) }, [
+            el('i', { style: { height: Math.max(2, Math.round((day.requests / max) * 46)) + 'px' } }),
+            el('span', { text: day.label }),
+        ]);
+    })));
+
+    const rows = (stats.recent || []).slice(0, 12);
+    if (rows.length) {
+        wrap.appendChild(el('div', { class: 'stam-list' }, rows.map(function (row) {
+            return el('div', { class: 'stam-list-row' }, [
+                el('b', { text: row.model || '未知模型' }),
+                el('span', { text: (row.prompt || 0) + '+' + (row.completion || 0) }),
+                el('span', { text: fmtCost(row.cost) }),
+                el('span', { text: fmtAgo(row.ts) }),
             ]);
-        })),
-        el('div', { class: 'stam-muted', text: '累计：' + fmtNum(total.requests) + ' 次请求 · ' + fmtNum(total.prompt + total.completion) + ' tokens · ' + fmtCost(total.cost) }),
-    ]);
-
-    const recent = el('div', { class: 'stam-card' }, [
-        el('div', { class: 'stam-row' }, [
-            el('b', { text: '最近请求' }),
-            el('div', { class: 'stam-spacer' }),
-            el('button', {
-                class: 'stam-btn stam-sm stam-ghost', text: '清空',
-                onclick: function () {
-                    const s = getState();
-                    s.stats = deepClone(DEFAULT_STATE.stats);
-                    saveState(true);
-                    renderPanel();
-                    toast('用量记录已清空', 'success');
-                },
-            }),
-        ]),
-        (stats.recent || []).slice(0, 12).map(function (r) {
-            return el('div', { class: 'stam-row stam-tight', style: { fontSize: '.8em' } }, [
-                el('span', { class: 'stam-dot ' + (r.ok ? 'stam-ok' : 'stam-bad') }),
-                el('span', { text: truncate(r.model || '未知模型', 28), style: { flex: '1' } }),
-                el('span', { class: 'stam-tiny', text: (r.prompt || 0) + ' + ' + (r.completion || 0) }),
-                el('span', { class: 'stam-tiny', text: fmtCost(r.cost) }),
-                el('span', { class: 'stam-tiny', text: fmtAgo(r.ts) }),
-            ]);
-        }),
-        (!stats.recent || !stats.recent.length) ? el('div', { class: 'stam-muted', text: '还没有请求记录。' }) : null,
-    ]);
-
-    const priceBox = el('div', { class: 'stam-card' }, [
-        el('div', { class: 'stam-row' }, [
-            el('b', { text: '价格表（美元 / 每百万 token）' }),
-            el('div', { class: 'stam-spacer' }),
-            el('button', {
-                class: 'stam-btn stam-sm stam-ghost',
-                text: uiState.expandedPrices ? '收起' : '展开',
-                onclick: function () { uiState.expandedPrices = !uiState.expandedPrices; renderPanel(); },
-            }),
-        ]),
-        el('div', { class: 'stam-muted', text: '用于估算花费。模型名按「包含匹配」，例如填 claude-sonnet 就匹配所有 claude-sonnet-* 模型。' }),
-    ]);
-    if (uiState.expandedPrices) {
-        const prices = Object.assign({}, DEFAULT_PRICES, getState().prices);
-        for (const model of Object.keys(prices)) {
-            priceBox.appendChild(el('div', { class: 'stam-row stam-tight' }, [
-                el('span', { text: model, style: { flex: '1', fontSize: '.85em' } }),
-                numberInput(prices[model].in, '输入', function (v) {
-                    setPrice(model, 'in', v);
-                }),
-                numberInput(prices[model].out, '输出', function (v) {
-                    setPrice(model, 'out', v);
-                }),
-            ]));
-        }
-        priceBox.appendChild(el('div', { class: 'stam-row' }, [
-            el('input', { class: 'stam-input', placeholder: '新增模型名（如 gpt-4.1）', id: 'stam-new-price-model' }),
-            el('button', {
-                class: 'stam-btn stam-sm', text: '添加',
-                onclick: function () {
-                    const input = $('#stam-new-price-model');
-                    const name = input ? String(input.value || '').trim() : '';
-                    if (!name) return;
-                    setPrice(name, 'in', 1);
-                    setPrice(name, 'out', 2);
-                    renderPanel();
-                },
-            }),
-        ]));
+        })));
+    } else {
+        wrap.appendChild(el('div', { class: 'stam-empty', text: '还没有记录' }));
     }
 
-    return el('div', { class: 'stam-col', style: { gap: '8px' } }, [cards, recent, priceBox]);
+    wrap.appendChild(el('div', { class: 'stam-row' }, [
+        el('span', { text: '累计 ' + fmtNum(totals.requests) + ' 次 · ' + fmtCost(totals.cost) }),
+        el('div', { class: 'stam-hd-actions' }, [
+            el('button', { class: 'stam-icon', type: 'button', title: '价格表', dataset: { action: 'prices' } }, [
+                el('i', { class: 'fa-solid fa-tags' }),
+            ]),
+            el('button', { class: 'stam-icon', type: 'button', title: '清空', dataset: { action: 'clear' } }, [
+                el('i', { class: 'fa-solid fa-trash' }),
+            ]),
+        ]),
+    ]));
+    return wrap;
 }
 
-function statBlock(label, value) {
-    return el('div', { class: 'stam-col', style: { flex: '1', minWidth: '80px' } }, [
-        el('div', { class: 'stam-tiny', text: label }),
-        el('div', { style: { fontWeight: '600', fontSize: '1.05em' }, text: value }),
+function statBlock(value, label) {
+    return el('div', { class: 'stam-stat' }, [
+        el('b', { text: value }),
+        el('span', { text: label }),
     ]);
-}
-
-function numberInput(value, title, onChange) {
-    const input = el('input', {
-        class: 'stam-input',
-        type: 'number',
-        step: '0.01',
-        value: String(value),
-        title: title,
-        style: { width: '72px', flex: '0 0 auto' },
-    });
-    input.addEventListener('change', function () {
-        onChange(Number(input.value) || 0);
-    });
-    return input;
-}
-
-function setPrice(model, side, value) {
-    const s = getState();
-    const current = s.prices[model] || Object.assign({}, priceFor(model, s.prices));
-    current[side] = value;
-    s.prices[model] = current;
-    saveState();
 }
 
 /* ---------------- 设置页 ---------------- */
 
-function renderSettingsTab() {
+function buildSettings() {
     const settings = getState().settings;
-    const wrap = el('div', { class: 'stam-col', style: { gap: '8px' } });
+    const wrap = el('div', { class: 'stam-body' });
 
-    wrap.appendChild(el('div', { class: 'stam-card' }, [
-        el('b', { text: '接管状态' }),
-        el('div', { class: 'stam-muted', text: '本脚本已完全接管酒馆的 API 设置页：原生设置区被隐藏（节点仍保留在页面里，供其它插件读取），本面板就是唯一的 API 入口。' }),
-        el('div', { class: 'stam-row' }, [
-            el('button', { class: 'stam-btn stam-sm', text: '重新从原生读取', onclick: function () {
-                refreshCtx();
-                toast('已重新读取酒馆设置', 'success');
-                renderPanel();
-            } }),
-            el('button', { class: 'stam-btn stam-sm stam-ghost', text: '重新接管界面', onclick: function () {
-                mountPanel();
-                toast('已重新接管', 'success');
-            } }),
+    wrap.appendChild(switchRow('界面优化', settings.uiEnabled, 'toggle-ui', '关闭后恢复酒馆原生 API 界面'));
+    wrap.appendChild(switchRow('用量统计', settings.statsEnabled, 'toggle-stats', '记录 token 与费用'));
+
+    wrap.appendChild(el('div', { class: 'stam-sep' }));
+
+    wrap.appendChild(el('div', { class: 'stam-actions' }, [
+        el('button', { class: 'stam-icon', type: 'button', title: '导出', dataset: { action: 'export' } }, [
+            el('i', { class: 'fa-solid fa-file-export' }),
+        ]),
+        el('button', { class: 'stam-icon', type: 'button', title: '导入', dataset: { action: 'import' } }, [
+            el('i', { class: 'fa-solid fa-file-import' }),
+        ]),
+        el('button', { class: 'stam-icon', type: 'button', title: '检查更新', dataset: { action: 'update' } }, [
+            el('i', { class: 'fa-solid fa-rotate' }),
         ]),
     ]));
 
-    wrap.appendChild(el('div', { class: 'stam-card' }, [
-        el('b', { text: '故障转移' }),
-        switchRow('失败时自动切换', '密钥失效、限流、服务异常时自动换下一个密钥或渠道', settings.failover, function (v) {
-            settings.failover = v; saveState(true);
-        }),
-        switchRow('401/403/额度耗尽 → 换密钥', '', settings.rotateOn401, function (v) { settings.rotateOn401 = v; saveState(true); }),
-        switchRow('429 限流 → 换密钥', '', settings.rotateOn429, function (v) { settings.rotateOn429 = v; saveState(true); }),
-        switchRow('5xx / 网络异常 → 换渠道', '', settings.rotateOn5xx, function (v) { settings.rotateOn5xx = v; saveState(true); }),
-        switchRow('切换时弹提示', '', settings.toastOnFailover, function (v) { settings.toastOnFailover = v; saveState(true); }),
-        el('div', { class: 'stam-grid2' }, [
-            field('最多尝试次数', el('input', {
-                class: 'stam-input', type: 'number', min: '1', max: '6', value: String(settings.maxAttempts),
-                onchange: function (e) { settings.maxAttempts = clamp(Number(e.target.value) || 3, 1, 6); saveState(); },
-            })),
-            field('重试间隔（毫秒）', el('input', {
-                class: 'stam-input', type: 'number', min: '200', max: '10000', step: '100', value: String(settings.retryDelayMs),
-                onchange: function (e) { settings.retryDelayMs = clamp(Number(e.target.value) || 800, 200, 10000); saveState(); },
-            })),
-            field('密钥冷却（秒）', el('input', {
-                class: 'stam-input', type: 'number', min: '5', max: '3600', value: String(Math.round((settings.keyCooldownMs || 60000) / 1000)),
-                onchange: function (e) { settings.keyCooldownMs = clamp(Number(e.target.value) || 60, 5, 3600) * 1000; saveState(); },
-            })),
-            field('渠道冷却（秒）', el('input', {
-                class: 'stam-input', type: 'number', min: '10', max: '7200', value: String(Math.round((settings.channelCooldownMs || 120000) / 1000)),
-                onchange: function (e) { settings.channelCooldownMs = clamp(Number(e.target.value) || 120, 10, 7200) * 1000; saveState(); },
-            })),
-        ]),
+    wrap.appendChild(el('div', { class: 'stam-row' }, [
+        el('span', { text: '版本 ' + APP.version + ' · ' + (typeof BUILD_HASH === 'string' ? BUILD_HASH : '') }),
     ]));
-
-    wrap.appendChild(el('div', { class: 'stam-card' }, [
-        el('b', { text: '用量统计' }),
-        switchRow('记录每次请求的 token 与费用', '关闭后不统计，零额外开销', settings.statsEnabled, function (v) {
-            settings.statsEnabled = v; saveState(true);
-        }),
-    ]));
-
-    wrap.appendChild(el('div', { class: 'stam-card' }, [
-        el('b', { text: '配置管理' }),
-        el('div', { class: 'stam-row' }, [
-            el('button', { class: 'stam-btn stam-sm', text: '导出配置', onclick: exportFlow }),
-            el('button', { class: 'stam-btn stam-sm', text: '导入配置', onclick: openImportDialog }),
-            el('button', { class: 'stam-btn stam-sm', text: '复制 JSON', onclick: async function () {
-                const ok = await copyText(exportConfig());
-                toast(ok ? '配置已复制到剪贴板' : '复制失败', ok ? 'success' : 'error');
-            } }),
-        ]),
-        el('div', { class: 'stam-muted', text: '导出内容包含密钥明文，请勿随意分享。' }),
-    ]));
-
-    wrap.appendChild(el('div', { class: 'stam-card' }, [
-        el('div', { class: 'stam-row' }, [
-            el('b', { text: '运行日志' }),
-            el('div', { class: 'stam-spacer' }),
-            el('button', {
-                class: 'stam-btn stam-sm stam-ghost', text: uiState.logOpen ? '收起' : '展开',
-                onclick: function () { uiState.logOpen = !uiState.logOpen; renderPanel(); },
-            }),
-        ]),
-        uiState.logOpen ? el('div', { class: 'stam-log' }, (getState().logs || []).map(function (l) {
-            return el('div', { class: l.level === 'error' ? 'stam-error' : l.level === 'warn' ? 'stam-warn' : '' }, [
-                el('span', { text: new Date(l.ts).toLocaleTimeString('zh-CN') + '  ' }),
-                el('span', { text: l.msg }),
-            ]);
-        })) : null,
-        el('div', { class: 'stam-tiny', text: '版本 ' + APP.version + ' · 构建 ' + (typeof BUILD_HASH === 'string' ? BUILD_HASH : '') }),
-    ]));
-
     return wrap;
 }
 
-function switchRow(label, desc, value, onChange) {
-    const sw = el('div', {
-        class: 'stam-switch' + (value ? ' stam-on' : ''),
-        onclick: function () {
-            const next = !sw.classList.contains('stam-on');
-            sw.classList.toggle('stam-on', next);
-            onChange(next);
-        },
-    });
-    return el('div', { class: 'stam-row', style: { justifyContent: 'space-between' } }, [
-        el('div', { class: 'stam-col', style: { flex: '1' } }, [
-            el('div', { text: label }),
-            desc ? el('div', { class: 'stam-tiny', text: desc }) : null,
-        ]),
-        sw,
+function switchRow(label, checked, action, title) {
+    return el('div', {
+        class: 'stam-row',
+        title: title || label,
+        style: { cursor: 'pointer' },
+        dataset: { action: action },
+    }, [
+        el('span', { text: label }),
+        el('div', { class: 'stam-switch' + (checked ? ' on' : '') }),
     ]);
 }
 
-function field(label, control) {
-    return el('div', { class: 'stam-field' }, [el('label', { text: label }), control]);
+function toggleUi() {
+    const settings = getState().settings;
+    settings.uiEnabled = !settings.uiEnabled;
+    saveState(true);
+    if (settings.uiEnabled) {
+        mountPanel();
+        toast('已开启界面优化', 'success');
+    } else {
+        unmountPanel();
+        toast('已恢复原生界面', 'success');
+    }
+}
+
+/* ---------------- 状态刷新（供外部调用） ---------------- */
+
+let statsTimer = 0;
+
+function notifyStats() {
+    if (!ui.mounted || ui.tab !== 'usage' || !isDrawerOpen()) return;
+    clearTimeout(statsTimer);
+    statsTimer = setTimeout(function () {
+        if (ui.tab === 'usage') renderBody();
+    }, 400);
+}
+
+function notifyChannels() {
+    if (!ui.mounted) return;
+    if (!isDrawerOpen()) {
+        ui.dirty = true;
+        return;
+    }
+    if (ui.frame) return;
+    ui.frame = raf(function () {
+        ui.frame = 0;
+        patchHeader();
+        renderBody();
+    });
+}
+
+/** 抽屉打开时补渲染 */
+function onDrawerOpened() {
+    if (!ui.mounted) return;
+    renderAll();
+}
+
+/* ---------------- 测试 ---------------- */
+
+async function testChannel(id) {
+    const channel = id ? getChannel(id) : getActiveChannel();
+    if (!channel) {
+        toast('先选择渠道', 'warning');
+        return;
+    }
+    if (ui.busy) return;
+    ui.busy = channel.id;
+
+    const result = await probeChannel(channel, resolveActiveKey(channel));
+    ui.busy = '';
+
+    if (!result.ok) {
+        toast('连接失败：' + result.error, 'error');
+        channel.lastError = result.error;
+        saveState();
+        notifyChannels();
+        return;
+    }
+
+    channel.lastOkAt = Date.now();
+    channel.lastError = '';
+    channel.latency = result.latency;
+    if (result.models && result.models.length) {
+        channel.models = result.models.slice(0, 3000);
+        channel.modelsAt = Date.now();
+        if (!channel.model) channel.model = result.models[0];
+    }
+    saveState();
+    notifyChannels();
+    toast('连接正常 ' + fmtMs(result.latency) +
+        (result.models && result.models.length ? ' · ' + result.models.length + ' 个模型' : ''), 'success');
+}
+
+/* ---------------- 更新 ---------------- */
+
+async function checkForUpdate() {
+    const reload = hostWin().STAPIHotReload || window.STAPIHotReload;
+    if (typeof reload !== 'function') {
+        toast('当前是本地版本，无更新通道', 'info');
+        return;
+    }
+    toast('正在检查更新…', 'info');
+    const result = await reload();
+    if (!result || result.status === 'error') {
+        toast('检查失败，请稍后再试', 'error');
+    } else if (result.status === 'up-to-date') {
+        toast('已是最新版本', 'success');
+    } else if (result.status === 'updated') {
+        toast('已更新到 ' + (result.hash || '最新版'), 'success');
+    }
 }
 
 /* ---------------- 导入导出 ---------------- */
@@ -2664,24 +2266,22 @@ function field(label, control) {
 async function exportFlow() {
     const json = exportConfig();
     const ok = await copyText(json);
-    if (!ok) {
-        openTextDialog('导出配置', json);
+    if (ok) {
+        toast('配置已复制', 'success');
         return;
     }
-    toast('配置已复制到剪贴板（含密钥，请谨慎分享）', 'success');
-    addLog('导出配置', 'info');
+    openTextDialog('导出配置', json);
 }
 
 function openImportDialog() {
     openTextDialog('导入配置', '', function (text) {
-        const res = importConfig(text);
-        if (res.error) {
-            toast('导入失败：' + res.error, 'error');
+        const result = importConfig(text);
+        if (result.error) {
+            toast(result.error, 'error');
             return false;
         }
-        toast('导入完成：新增 ' + res.added + ' 条，跳过 ' + res.skipped + ' 条', 'success');
-        addLog('导入配置：新增 ' + res.added + ' 条', 'info');
-        renderPanel();
+        notifyChannels();
+        toast('新增 ' + result.added + ' 条', 'success');
         return true;
     });
 }
@@ -2689,29 +2289,25 @@ function openImportDialog() {
 
 // ===== MODULE: ui-editor.js =====
 /* ============================================================
- * 弹层：渠道编辑器 / 文本导入导出 / 密钥管理
+ * 弹层：渠道编辑 / 价格表 / 导入导出 / 确认
  * ============================================================ */
 
 let openModals = [];
 
-function openModal(inner, options) {
+function openModal(children, options) {
     const opts = options || {};
-    const mask = el('div', { class: 'stam-modal-mask' });
-    const modal = el('div', { class: 'stam-modal' }, inner);
+    const mask = el('div', { class: 'stam-mask' });
+    const modal = el('div', { class: 'stam-modal' }, children);
     mask.appendChild(modal);
-    mask.addEventListener('mousedown', function (e) {
-        if (e.target === mask && opts.dismissable !== false) closeModal(mask);
+    mask.addEventListener('mousedown', function (event) {
+        if (event.target === mask && opts.dismissable !== false) closeModal(mask);
     });
     hostDoc().body.appendChild(mask);
     openModals.push(mask);
 
-    // Esc 关闭
-    function onKey(e) {
-        if (e.key === 'Escape') {
-            closeModal(mask);
-            hostDoc().removeEventListener('keydown', onKey);
-        }
-    }
+    const onKey = function (event) {
+        if (event.key === 'Escape') closeModal(mask);
+    };
     hostDoc().addEventListener('keydown', onKey);
     mask.__onKey = onKey;
     return mask;
@@ -2722,185 +2318,59 @@ function closeModal(mask) {
     if (!target) return;
     if (target.__onKey) hostDoc().removeEventListener('keydown', target.__onKey);
     if (target.parentNode) target.parentNode.removeChild(target);
-    openModals = openModals.filter(function (m) { return m !== target; });
+    openModals = openModals.filter(function (item) { return item !== target; });
 }
 
-function modalHead(title, onClose) {
-    return el('div', { class: 'stam-modal-head' }, [
-        el('h4', { text: title }),
-        el('div', { class: 'stam-spacer' }),
-        el('button', { class: 'stam-btn stam-sm stam-ghost', text: '关闭', onclick: onClose || function () { closeModal(); } }),
+function modalHeader(title, mask) {
+    return el('div', { class: 'stam-modal-hd' }, [
+        el('b', { text: title }),
+        el('button', {
+            class: 'stam-icon', type: 'button', title: '关闭',
+            onclick: function () { closeModal(mask); },
+        }, [el('i', { class: 'fa-solid fa-xmark' })]),
     ]);
 }
 
-/* ---------------- 渠道编辑器 ---------------- */
+function iconBtn(icon, title, onClick, accent) {
+    return el('button', {
+        class: 'stam-icon' + (accent ? ' stam-accent' : ''),
+        type: 'button',
+        title: title,
+        onclick: onClick,
+    }, [el('i', { class: 'fa-solid fa-' + icon })]);
+}
+
+function fieldRow(label, control) {
+    return el('div', { class: 'stam-field' }, [
+        el('label', { text: label }),
+        control,
+    ]);
+}
+
+function textField(value, placeholder, onInput, type) {
+    return el('input', {
+        class: 'stam-input',
+        type: type || 'text',
+        value: value || '',
+        placeholder: placeholder || '',
+        autocomplete: 'off',
+        oninput: function (event) { onInput(event.target.value); },
+    });
+}
+
+/* ---------------- 渠道编辑 ---------------- */
 
 function openChannelEditor(channel) {
     const isNew = !channel;
     const draft = channel ? deepClone(channel) : createChannel('custom');
     if (!draft) return;
 
-    const body = el('div', { class: 'stam-col', style: { gap: '10px' } });
-    const mask = openModal([], { dismissable: false });
+    const mask = openModal([]);
     const modal = mask.querySelector('.stam-modal');
 
     function close() { closeModal(mask); }
 
-    function redraw() {
-        modal.textContent = '';
-        modal.appendChild(modalHead(isNew ? '新建渠道' : '编辑渠道：' + draft.name, close));
-        const inner = el('div', { class: 'stam-col', style: { gap: '10px' } });
-
-        // 基本
-        inner.appendChild(el('div', { class: 'stam-grid2' }, [
-            field('渠道名称', textInput(draft.name, '例如：中转 A / 官方 Claude', function (v) {
-                draft.name = v;
-            })),
-            field('供应商', providerSelect(draft.provider, function (key) {
-                draft.provider = key;
-                const p = PROVIDER_MAP[key];
-                draft.keyMode = p && p.proxy ? 'proxy' : 'secret';
-                if (p && p.hint) toast(p.hint, 'info');
-                redraw();
-            })),
-        ]));
-
-        const provider = PROVIDER_MAP[draft.provider];
-
-        // 地址
-        if (provider && (provider.url || provider.proxy)) {
-            const needUrl = provider.url || (provider.keyMode !== 'secret');
-            inner.appendChild(field(
-                provider.url ? provider.url.label : '反代地址（可选）',
-                el('input', {
-                    class: 'stam-input',
-                    placeholder: (provider.url && provider.url.placeholder) || 'https://your-proxy.example.com/v1',
-                    value: draft.baseUrl || '',
-                    oninput: function (e) { draft.baseUrl = e.target.value.trim(); },
-                }),
-            ));
-            if (provider.key === 'custom') {
-                inner.appendChild(el('div', { class: 'stam-tiny', text: '自定义源：地址填到酒馆的「自定义端点」，密钥必须保存到酒馆服务端（下方「服务端密钥」）。' }));
-            }
-        }
-
-        // 模型
-        inner.appendChild(field('模型', modelPicker(draft, redraw)));
-
-        // 密钥
-        inner.appendChild(keySection(draft, redraw));
-
-        // 高级
-        inner.appendChild(el('div', { class: 'stam-card' }, [
-            el('div', { class: 'stam-row', style: { justifyContent: 'space-between' } }, [
-                el('b', { text: '优先级与高级参数' }),
-                el('button', {
-                    class: 'stam-btn stam-sm stam-ghost',
-                    text: draft.__advOpen ? '收起' : '展开',
-                    onclick: function () { draft.__advOpen = !draft.__advOpen; redraw(); },
-                }),
-            ]),
-            draft.__advOpen ? el('div', { class: 'stam-col', style: { gap: '6px' } }, [
-                field('优先级（数字越大越优先被选中）', el('input', {
-                    class: 'stam-input', type: 'number', value: String(draft.priority || 0),
-                    oninput: function (e) { draft.priority = Number(e.target.value) || 0; },
-                })),
-                field('额外请求字段（JSON，可留空）', el('textarea', {
-                    class: 'stam-textarea',
-                    placeholder: '{ "vertexai_region": "us-central1" }',
-                    value: (function () {
-                        try { return Object.keys(draft.extra || {}).length ? JSON.stringify(draft.extra, null, 2) : ''; } catch (e) { return ''; }
-                    })(),
-                    oninput: function (e) { draft.__extraText = e.target.value; },
-                })),
-                el('div', { class: 'stam-tiny', text: '这里的字段会被写进酒馆原生设置，也会随故障转移一起切换。' }),
-            ]) : null,
-        ]));
-
-        inner.appendChild(el('div', { class: 'stam-row', style: { justifyContent: 'space-between' } }, [
-            el('div', { class: 'stam-row' }, [
-                el('button', {
-                    class: 'stam-btn stam-sm',
-                    text: '测试连接',
-                    onclick: async function (ev) {
-                        const btn = ev.currentTarget;
-                        btn.disabled = true;
-                        btn.textContent = '测试中...';
-                        try {
-                            commitDraft();
-                            const res = await probeChannel(draft, resolveActiveKey(draft));
-                            if (res.ok) {
-                                toast('连接成功（' + fmtMs(res.latency) + '）' + (res.models.length ? '，' + res.models.length + ' 个模型' : ''), 'success');
-                                if (res.models.length) {
-                                    draft.models = res.models;
-                                    draft.modelsAt = Date.now();
-                                    if (!draft.model) draft.model = res.models[0];
-                                    redraw();
-                                }
-                            } else {
-                                toast('连接失败：' + res.error, 'error');
-                            }
-                        } finally {
-                            btn.disabled = false;
-                            btn.textContent = '测试连接';
-                        }
-                    },
-                }),
-                el('button', {
-                    class: 'stam-btn stam-sm',
-                    text: '测试消息',
-                    title: '真正发一条极短消息，验证模型可用',
-                    onclick: async function (ev) {
-                        const btn = ev.currentTarget;
-                        btn.disabled = true;
-                        btn.textContent = '发送中...';
-                        try {
-                            commitDraft();
-                            const res = await testMessage(draft, resolveActiveKey(draft));
-                            toast(res.ok ? '模型可用，返回：' + (res.text || '(空)') : '失败：' + res.error, res.ok ? 'success' : 'error');
-                        } finally {
-                            btn.disabled = false;
-                            btn.textContent = '测试消息';
-                        }
-                    },
-                }),
-            ]),
-            el('div', { class: 'stam-row' }, [
-                !isNew ? el('button', {
-                    class: 'stam-btn stam-sm stam-danger',
-                    text: '删除渠道',
-                    onclick: function () {
-                        openConfirm('删除渠道「' + draft.name + '」？', function () {
-                            removeChannel(draft.id);
-                            close();
-                            renderPanel();
-                            toast('已删除', 'success');
-                        });
-                    },
-                }) : null,
-                el('button', {
-                    class: 'stam-btn stam-primary',
-                    text: isNew ? '创建' : '保存',
-                    onclick: function () {
-                        commitDraft();
-                        if (!draft.name) draft.name = (PROVIDER_MAP[draft.provider] || {}).label || '未命名渠道';
-                        const saved = upsertChannel(draft);
-                        if (saved && (isNew || getState().activeChannelId === saved.id)) {
-                            applyChannel(saved);
-                            setActiveChannel(saved.id);
-                        }
-                        close();
-                        renderPanel();
-                        toast(isNew ? '渠道已创建并启用' : '已保存', 'success');
-                    },
-                }),
-            ]),
-        ]));
-
-        modal.appendChild(inner);
-    }
-
-    function commitDraft() {
+    function commit() {
         if (draft.__extraText !== undefined) {
             const text = String(draft.__extraText || '').trim();
             if (!text) draft.extra = {};
@@ -2908,313 +2378,373 @@ function openChannelEditor(channel) {
                 try {
                     draft.extra = JSON.parse(text);
                 } catch (e) {
-                    toast('额外字段不是合法 JSON，已忽略', 'warning');
+                    toast('额外字段不是合法 JSON', 'warning');
                 }
             }
             delete draft.__extraText;
         }
-        delete draft.__advOpen;
+        delete draft.__advanced;
+    }
+
+    function redraw() {
+        const scroll = modal.scrollTop;
+        commit();
+        modal.textContent = '';
+        modal.appendChild(modalHeader(isNew ? '新建渠道' : '编辑渠道', mask));
+
+        const provider = PROVIDER_MAP[draft.provider];
+
+        modal.appendChild(fieldRow('供应商', providerSelect(draft.provider, function (key) {
+            draft.provider = key;
+            const next = PROVIDER_MAP[key];
+            draft.keyMode = next && next.proxy ? 'proxy' : 'secret';
+            redraw();
+        })));
+
+        modal.appendChild(fieldRow('名称', textField(draft.name, (provider && provider.label) || '', function (value) {
+            draft.name = value;
+        })));
+
+        if (provider && (provider.url || provider.proxy)) {
+            const urlField = provider.url || { label: '地址', placeholder: 'https://example.com/v1' };
+            modal.appendChild(fieldRow(urlField.label, textField(draft.baseUrl, urlField.placeholder, function (value) {
+                draft.baseUrl = value.trim();
+            })));
+        }
+
+        modal.appendChild(fieldRow('模型', modelField(draft, redraw)));
+
+        if (provider && provider.proxy) {
+            modal.appendChild(el('div', { class: 'stam-seg' }, [
+                el('button', {
+                    type: 'button',
+                    class: draft.keyMode === 'proxy' ? '' : 'on',
+                    text: '服务端',
+                    onclick: function () { draft.keyMode = 'secret'; redraw(); },
+                }),
+                el('button', {
+                    type: 'button',
+                    class: draft.keyMode === 'proxy' ? 'on' : '',
+                    text: '本地',
+                    onclick: function () { draft.keyMode = 'proxy'; redraw(); },
+                }),
+            ]));
+        } else {
+            draft.keyMode = 'secret';
+        }
+
+        modal.appendChild(draft.keyMode === 'proxy' ? localKeyList(draft, redraw) : serverKeyList(draft, redraw));
+
+        modal.appendChild(el('div', { class: 'stam-row' }, [
+            el('span', { text: '高级' }),
+            iconBtn(draft.__advanced ? 'chevron-up' : 'chevron-down', '高级参数', function () {
+                draft.__advanced = !draft.__advanced;
+                redraw();
+            }),
+        ]));
+
+        if (draft.__advanced) {
+            modal.appendChild(fieldRow('优先级', el('input', {
+                class: 'stam-input', type: 'number', value: String(draft.priority || 0),
+                oninput: function (event) { draft.priority = Number(event.target.value) || 0; },
+            })));
+            modal.appendChild(fieldRow('额外字段', el('textarea', {
+                class: 'stam-textarea',
+                placeholder: '{ "vertexai_region": "us-central1" }',
+                value: extraText(draft.extra),
+                oninput: function (event) { draft.__extraText = event.target.value; },
+            })));
+        }
+
+        modal.appendChild(el('div', { class: 'stam-row' }, [
+            !isNew ? iconBtn('trash', '删除渠道', function () {
+                openConfirm('删除「' + draft.name + '」？', function () {
+                    removeChannel(draft.id);
+                    close();
+                    notifyChannels();
+                });
+            }) : el('span'),
+            el('div', { class: 'stam-hd-actions' }, [
+                iconBtn('plug', '测试', async function () {
+                    commit();
+                    const result = await probeChannel(draft, resolveActiveKey(draft));
+                    if (!result.ok) {
+                        toast(result.error, 'error');
+                        return;
+                    }
+                    if (result.models && result.models.length) {
+                        draft.models = result.models;
+                        draft.modelsAt = Date.now();
+                        if (!draft.model) draft.model = result.models[0];
+                        redraw();
+                    }
+                    toast('连接正常 ' + fmtMs(result.latency), 'success');
+                }),
+                iconBtn('floppy-disk', '保存', function () {
+                    commit();
+                    if (!draft.name) draft.name = (PROVIDER_MAP[draft.provider] || {}).label || '未命名';
+                    const saved = upsertChannel(draft);
+                    if (saved) {
+                        applyChannel(saved);
+                        setActiveChannel(saved.id);
+                    }
+                    close();
+                    notifyChannels();
+                }, true),
+            ]),
+        ]));
+
+        modal.scrollTop = scroll;
     }
 
     redraw();
 }
 
-function textInput(value, placeholder, onChange) {
-    return el('input', {
-        class: 'stam-input',
-        value: value || '',
-        placeholder: placeholder || '',
-        oninput: function (e) { onChange(e.target.value); },
-    });
+function extraText(extra) {
+    try {
+        return extra && Object.keys(extra).length ? JSON.stringify(extra, null, 2) : '';
+    } catch (e) {
+        return '';
+    }
 }
 
 function providerSelect(current, onChange) {
     const groups = {};
-    for (const p of PROVIDERS) {
-        (groups[p.group] || (groups[p.group] = [])).push(p);
+    for (const provider of PROVIDERS) {
+        (groups[provider.group] || (groups[provider.group] = [])).push(provider);
     }
     const select = el('select', { class: 'stam-select' });
-    for (const groupName of Object.keys(groups)) {
-        const og = el('optgroup', { label: groupName });
-        for (const p of groups[groupName]) {
-            og.appendChild(el('option', { value: p.key, text: p.label, selected: p.key === current }));
+    for (const name of Object.keys(groups)) {
+        const group = el('optgroup', { label: name });
+        for (const provider of groups[name]) {
+            group.appendChild(el('option', {
+                value: provider.key,
+                text: provider.label,
+                selected: provider.key === current,
+            }));
         }
-        select.appendChild(og);
+        select.appendChild(group);
     }
     select.value = current;
     select.addEventListener('change', function () { onChange(select.value); });
     return select;
 }
 
-function modelPicker(draft, redraw) {
-    const wrap = el('div', { class: 'stam-col', style: { gap: '6px' } });
+function modelField(draft, redraw) {
     const listId = 'stam-models-' + draft.id;
-
     const input = el('input', {
         class: 'stam-input',
         value: draft.model || '',
-        placeholder: '手动输入模型名，或点「拉取模型」',
+        placeholder: '模型名',
         list: listId,
-        oninput: function (e) { draft.model = e.target.value.trim(); },
+        autocomplete: 'off',
+        oninput: function (event) { draft.model = event.target.value.trim(); },
     });
-    const datalist = el('datalist', { id: listId });
-    for (const m of (draft.models || [])) datalist.appendChild(el('option', { value: m }));
+    const list = el('datalist', { id: listId });
+    for (const model of (draft.models || [])) list.appendChild(el('option', { value: model }));
 
-    wrap.appendChild(input);
-    wrap.appendChild(datalist);
-    wrap.appendChild(el('div', { class: 'stam-row' }, [
-        el('button', {
-            class: 'stam-btn stam-sm',
-            text: '拉取模型',
-            onclick: async function (ev) {
-                const btn = ev.currentTarget;
-                btn.disabled = true;
-                btn.textContent = '拉取中...';
-                try {
-                    const res = await probeChannel(draft, resolveActiveKey(draft));
-                    if (!res.ok) {
-                        toast('拉取失败：' + res.error, 'error');
-                        return;
-                    }
-                    if (!res.models.length) {
-                        toast('该供应商不返回模型列表，请手动填写（可参考供应商文档）', 'warning');
-                        return;
-                    }
-                    draft.models = res.models;
-                    draft.modelsAt = Date.now();
-                    if (!draft.model) draft.model = res.models[0];
-                    toast('已获取 ' + res.models.length + ' 个模型', 'success');
-                    redraw();
-                } finally {
-                    btn.disabled = false;
-                    btn.textContent = '拉取模型';
-                }
-            },
+    return el('div', { class: 'stam-actions', style: { flexWrap: 'nowrap' } }, [
+        input,
+        list,
+        iconBtn('rotate', '拉取模型', async function () {
+            const result = await probeChannel(draft, resolveActiveKey(draft));
+            if (!result.ok) {
+                toast(result.error, 'error');
+                return;
+            }
+            if (!result.models.length) {
+                toast('该接口不返回模型列表', 'warning');
+                return;
+            }
+            draft.models = result.models;
+            draft.modelsAt = Date.now();
+            if (!draft.model) draft.model = result.models[0];
+            toast('获取 ' + result.models.length + ' 个模型', 'success');
+            redraw();
         }),
-        el('span', { class: 'stam-tiny', text: draft.models && draft.models.length ? ('已缓存 ' + draft.models.length + ' 个 · ' + fmtAgo(draft.modelsAt)) : '还没有缓存模型列表' }),
-    ]));
-    return wrap;
+    ]);
 }
 
-function keySection(draft, redraw) {
-    const provider = PROVIDER_MAP[draft.provider];
-    const card = el('div', { class: 'stam-card' });
-    card.appendChild(el('div', { class: 'stam-row' }, [
-        el('b', { text: '密钥池' }),
-        el('div', { class: 'stam-spacer' }),
-        el('span', { class: 'stam-chip', text: draft.keyMode === 'proxy' ? '本地存储' : '酒馆服务端' }),
-    ]));
+/* ---------------- 密钥 ---------------- */
 
-    if (!provider) return card;
-
-    if (provider.key === 'custom' || !provider.proxy) {
-        draft.keyMode = 'secret';
-    }
-
-    if (provider.proxy) {
-        card.appendChild(el('div', { class: 'stam-row' }, [
-            el('button', {
-                class: 'stam-btn stam-sm' + (draft.keyMode !== 'proxy' ? ' stam-primary' : ''),
-                text: '服务端密钥（推荐）',
-                title: '密钥保存在酒馆服务端 secrets.json，与原生「管理 API 密钥」共用',
-                onclick: function () { draft.keyMode = 'secret'; redraw(); },
-            }),
-            el('button', {
-                class: 'stam-btn stam-sm' + (draft.keyMode === 'proxy' ? ' stam-primary' : ''),
-                text: '本地代理密码',
-                title: '密钥作为代理密码随请求发送，适合「官方供应商 + 自建反代」的玩法',
-                onclick: function () { draft.keyMode = 'proxy'; redraw(); },
-            }),
-        ]));
-    }
-
-    if (draft.keyMode === 'proxy') {
-        card.appendChild(el('div', { class: 'stam-muted', text: '密钥以「代理密码」的方式随请求发送，支持任意第三方地址；密钥保存在本机浏览器里。' }));
-        card.appendChild(proxyKeyList(draft, redraw));
-    } else {
-        card.appendChild(el('div', { class: 'stam-muted', text: '密钥保存在酒馆服务端（secrets.json），与原生「管理 API 密钥」是同一份数据，不会出现在浏览器里。' }));
-        if (provider.proxy) {
-            card.appendChild(el('div', { class: 'stam-tiny', text: '注意：服务端密钥模式下不经过反代地址 —— 酒馆会用「代理密码」覆盖服务端密钥，所以上面的地址会被忽略。' }));
-        }
-        card.appendChild(secretKeyList(draft, redraw));
-    }
-    return card;
-}
-
-function proxyKeyList(draft, redraw) {
-    const wrap = el('div', { class: 'stam-col', style: { gap: '6px' } });
-    if (!draft.keys.length) {
-        wrap.appendChild(el('div', { class: 'stam-tiny', text: '还没有密钥。可以在下面粘贴多个，每行一个。' }));
-    }
+function localKeyList(draft, redraw) {
+    const wrap = el('div', { class: 'stam-body' });
     for (const key of draft.keys) {
-        wrap.appendChild(el('div', { class: 'stam-key' }, [
-            el('div', {
-                class: 'stam-switch' + (key.enabled !== false ? ' stam-on' : ''),
-                onclick: function () {
-                    key.enabled = key.enabled === false;
-                    redraw();
-                },
-            }),
-            el('div', { class: 'stam-col', style: { minWidth: '0' } }, [
-                el('div', { text: key.label || maskKeyLocal(key.value), style: { fontSize: '.88em' } }),
-                el('div', { class: 'stam-tiny', text: maskKeyLocal(key.value) + (key.cooldownUntil > Date.now() ? ' · 冷却中' : '') }),
+        wrap.appendChild(el('div', { class: 'stam-key' + (key.enabled === false ? ' off' : '') }, [
+            el('div', { class: 'stam-key-main' }, [
+                el('div', { class: 'stam-key-title', text: key.label || '未命名' }),
+                el('div', { class: 'stam-key-sub', text: maskKeyValue(key.value) }),
             ]),
-            el('button', {
-                class: 'stam-btn stam-sm stam-ghost',
-                text: '删除',
-                onclick: function () {
-                    draft.keys = draft.keys.filter(function (k) { return k.id !== key.id; });
-                    redraw();
-                },
+            iconBtn(key.enabled === false ? 'toggle-off' : 'toggle-on', '启用/停用', function () {
+                key.enabled = key.enabled === false;
+                redraw();
+            }),
+            iconBtn('trash', '删除', function () {
+                draft.keys = draft.keys.filter(function (item) { return item.id !== key.id; });
+                redraw();
             }),
         ]));
     }
 
-    const labelInput = el('input', { class: 'stam-input', placeholder: '备注（可空），例如：号池 1 号' });
-    const valueInput = el('textarea', {
+    const value = el('textarea', {
         class: 'stam-textarea',
-        placeholder: '粘贴密钥，每行一个（sk-xxx）',
-        style: { minHeight: '54px' },
+        placeholder: '粘贴密钥，每行一个',
+        oninput: function (event) { wrap.__value = event.target.value; },
     });
-    wrap.appendChild(el('div', { class: 'stam-col', style: { gap: '4px' } }, [
-        labelInput,
-        valueInput,
-        el('button', {
-            class: 'stam-btn stam-sm stam-primary',
-            text: '添加密钥',
-            onclick: function () {
-                const lines = String(valueInput.value || '').split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
-                if (!lines.length) { toast('请先粘贴密钥', 'warning'); return; }
-                for (const line of lines) {
-                    draft.keys.push({
-                        id: shortId('k'),
-                        label: labelInput.value || '',
-                        value: line,
-                        enabled: true,
-                        failCount: 0,
-                        cooldownUntil: 0,
-                    });
-                }
-                valueInput.value = '';
-                labelInput.value = '';
-                toast('已添加 ' + lines.length + ' 个密钥（保存后生效）', 'success');
-                redraw();
-            },
-        }),
+    const label = el('input', {
+        class: 'stam-input', placeholder: '备注', autocomplete: 'off',
+        oninput: function (event) { wrap.__label = event.target.value; },
+    });
+
+    wrap.appendChild(label);
+    wrap.appendChild(value);
+    wrap.appendChild(el('div', { class: 'stam-actions' }, [
+        iconBtn('plus', '添加', function () {
+            const lines = String(wrap.__value || '').split(/\r?\n/).map(function (line) {
+                return line.trim();
+            }).filter(Boolean);
+            if (!lines.length) return;
+            for (const line of lines) {
+                draft.keys.push({
+                    id: shortId('k'),
+                    label: String(wrap.__label || '').trim(),
+                    value: line,
+                    enabled: true,
+                    failCount: 0,
+                    cooldownUntil: 0,
+                });
+            }
+            redraw();
+        }, true),
     ]));
     return wrap;
 }
 
-function maskKeyLocal(value) {
-    const s = String(value || '');
-    if (!s) return '（空）';
-    if (s.length <= 10) return '已设置';
-    return s.slice(0, 6) + '…' + s.slice(-4);
+function maskKeyValue(value) {
+    const text = String(value || '');
+    if (!text) return '—';
+    if (text.length <= 10) return '已设置';
+    return text.slice(0, 5) + '…' + text.slice(-4);
 }
 
-function secretKeyList(draft, redraw) {
+function serverKeyList(draft, redraw) {
     const provider = PROVIDER_MAP[draft.provider];
-    const wrap = el('div', { class: 'stam-col', style: { gap: '6px' } });
-    const listHost = el('div', { class: 'stam-col', style: { gap: '6px' } }, [
-        el('div', { class: 'stam-tiny', text: '读取中...' }),
+    const wrap = el('div', { class: 'stam-body' });
+    const listHost = el('div', { class: 'stam-body' }, [
+        el('div', { class: 'stam-empty', text: '读取中' }),
     ]);
     wrap.appendChild(listHost);
 
-    const valueInput = el('input', {
-        class: 'stam-input',
-        type: 'password',
-        placeholder: '粘贴新的 ' + (provider ? provider.label : '') + ' 密钥，回车保存',
-        autocomplete: 'off',
+    if (!provider || !provider.secret) {
+        listHost.textContent = '';
+        listHost.appendChild(el('div', { class: 'stam-empty', text: '该供应商不支持服务端密钥' }));
+        return wrap;
+    }
+
+    const input = el('input', {
+        class: 'stam-input', type: 'password', placeholder: '新密钥', autocomplete: 'off',
+        oninput: function (event) { wrap.__secret = event.target.value; },
     });
-    const labelInput = el('input', { class: 'stam-input', placeholder: '备注（可空），例如：主号 / 备用' });
-    const addBtn = el('button', {
-        class: 'stam-btn stam-sm stam-primary',
-        text: '添加到服务端',
-        onclick: async function () {
-            const value = String(valueInput.value || '').trim();
-            if (!value) { toast('请先填写密钥', 'warning'); return; }
-            addBtn.disabled = true;
-            const id = await addSecret(provider.secret, value, String(labelInput.value || '').trim());
-            addBtn.disabled = false;
+
+    wrap.appendChild(el('div', { class: 'stam-actions', style: { flexWrap: 'nowrap' } }, [
+        input,
+        iconBtn('plus', '添加到服务端', async function () {
+            const value = String(wrap.__secret || '').trim();
+            if (!value) return;
+            const id = await addSecret(provider.secret, value, '');
             if (!id) {
-                toast('保存失败（服务端拒绝）', 'error');
+                toast('保存失败', 'error');
                 return;
             }
-            valueInput.value = '';
-            labelInput.value = '';
-            toast('已保存到酒馆服务端', 'success');
-            refreshSecretList();
-        },
-    });
-    wrap.appendChild(el('div', { class: 'stam-col', style: { gap: '4px' } }, [labelInput, valueInput, addBtn]));
+            input.value = '';
+            wrap.__secret = '';
+            refresh();
+        }, true),
+    ]));
 
-    async function refreshSecretList() {
-        listHost.textContent = '';
-        if (!provider || !provider.secret) {
-            listHost.appendChild(el('div', { class: 'stam-tiny', text: '该供应商不支持服务端密钥。' }));
-            return;
-        }
+    async function refresh() {
         const list = await listSecrets(provider.secret);
+        listHost.textContent = '';
         if (!list) {
-            listHost.appendChild(el('div', { class: 'stam-tiny', text: '读取失败，请检查酒馆是否正常运行。' }));
+            listHost.appendChild(el('div', { class: 'stam-empty', text: '读取失败' }));
             return;
         }
         if (!list.length) {
-            listHost.appendChild(el('div', { class: 'stam-tiny', text: '服务端还没有保存任何密钥。' }));
+            listHost.appendChild(el('div', { class: 'stam-empty', text: '还没有密钥' }));
             return;
         }
         for (const item of list) {
-            listHost.appendChild(el('div', { class: 'stam-key' + (item.active ? '' : ' stam-dead') }, [
-                el('div', { class: 'stam-dot ' + (item.active ? 'stam-ok' : 'stam-idle'), title: item.active ? '当前激活' : '未激活' }),
-                el('div', { class: 'stam-col', style: { minWidth: '0' } }, [
-                    el('div', { text: (item.label || '未命名') + (item.active ? '（当前使用）' : ''), style: { fontSize: '.88em' } }),
-                    el('div', { class: 'stam-tiny', text: String(item.value || '') }),
+            listHost.appendChild(el('div', { class: 'stam-key' + (item.active ? '' : ' off') }, [
+                el('div', { class: 'stam-key-main' }, [
+                    el('div', { class: 'stam-key-title', text: item.label || '未命名' }),
+                    el('div', { class: 'stam-key-sub', text: String(item.value || '') }),
                 ]),
-                el('div', { class: 'stam-row stam-tight' }, [
-                    !item.active ? el('button', {
-                        class: 'stam-btn stam-sm',
-                        text: '启用',
-                        onclick: async function () {
-                            const ok = await activateSecret(provider.secret, item.id);
-                            toast(ok ? '已切换激活密钥' : '切换失败', ok ? 'success' : 'error');
-                            refreshSecretList();
-                        },
-                    }) : null,
-                    el('button', {
-                        class: 'stam-btn stam-sm stam-ghost',
-                        text: '删除',
-                        onclick: function () {
-                            openConfirm('删除这个服务端密钥？', async function () {
-                                const ok = await removeSecret(provider.secret, item.id);
-                                toast(ok ? '已删除' : '删除失败', ok ? 'success' : 'error');
-                                refreshSecretList();
-                            });
-                        },
-                    }),
-                ]),
+                !item.active ? iconBtn('check', '设为当前', async function () {
+                    await activateSecret(provider.secret, item.id);
+                    refresh();
+                }) : null,
+                iconBtn('trash', '删除', function () {
+                    openConfirm('删除该密钥？', async function () {
+                        await removeSecret(provider.secret, item.id);
+                        refresh();
+                    });
+                }),
             ]));
         }
     }
 
-    refreshSecretList();
+    refresh();
     return wrap;
 }
 
-/* ---------------- 通用对话框 ---------------- */
+/* ---------------- 价格表 ---------------- */
 
-function openConfirm(message, onYes) {
-    const mask = openModal([
-        el('div', { class: 'stam-modal-head' }, [el('h4', { text: '请确认' })]),
-        el('div', { class: 'stam-muted', text: message }),
-        el('div', { class: 'stam-modal-foot' }, [
-            el('button', { class: 'stam-btn', text: '取消', onclick: function () { closeModal(mask); } }),
-            el('button', {
-                class: 'stam-btn stam-primary', text: '确定',
-                onclick: function () {
-                    closeModal(mask);
-                    if (typeof onYes === 'function') onYes();
-                },
+function openPriceDialog() {
+    const mask = openModal([]);
+    const modal = mask.querySelector('.stam-modal');
+    const prices = Object.assign({}, DEFAULT_PRICES, getState().prices);
+
+    function persist() {
+        const state = getState();
+        for (const model of Object.keys(prices)) state.prices[model] = prices[model];
+        saveState();
+    }
+
+    modal.appendChild(modalHeader('价格表', mask));
+    modal.appendChild(el('div', { class: 'stam-body' }, Object.keys(prices).map(function (model) {
+        return el('div', { class: 'stam-actions', style: { flexWrap: 'nowrap', alignItems: 'center' } }, [
+            el('span', {
+                text: model,
+                style: { flex: '1', fontSize: '.82em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
             }),
+            el('input', {
+                class: 'stam-input', type: 'number', step: '0.01', value: String(prices[model].in),
+                style: { width: '66px' },
+                onchange: function (event) { prices[model].in = Number(event.target.value) || 0; persist(); },
+            }),
+            el('input', {
+                class: 'stam-input', type: 'number', step: '0.01', value: String(prices[model].out),
+                style: { width: '66px' },
+                onchange: function (event) { prices[model].out = Number(event.target.value) || 0; persist(); },
+            }),
+        ]);
+    })));
+}
+
+/* ---------------- 通用 ---------------- */
+
+function openConfirm(message, onConfirm) {
+    const mask = openModal([
+        el('div', { class: 'stam-modal-hd' }, [el('b', { text: message })]),
+        el('div', { class: 'stam-row' }, [
+            el('span'),
+            el('div', { class: 'stam-hd-actions' }, [
+                iconBtn('xmark', '取消', function () { closeModal(mask); }),
+                iconBtn('check', '确定', function () {
+                    closeModal(mask);
+                    if (typeof onConfirm === 'function') onConfirm();
+                }, true),
+            ]),
         ]),
     ]);
 }
@@ -3222,38 +2752,35 @@ function openConfirm(message, onYes) {
 function openTextDialog(title, text, onConfirm) {
     const area = el('textarea', {
         class: 'stam-textarea',
-        style: { minHeight: '180px' },
+        style: { minHeight: '160px' },
         value: text || '',
         readonly: !onConfirm,
     });
+
     const mask = openModal([
-        el('div', { class: 'stam-modal-head' }, [
-            el('h4', { text: title }),
-            el('div', { class: 'stam-spacer' }),
-            onConfirm ? el('button', {
-                class: 'stam-btn stam-sm', text: '从剪贴板粘贴',
-                onclick: async function () {
-                    try {
-                        const txt = await navigator.clipboard.readText();
-                        if (txt) area.value = txt;
-                    } catch (e) {
-                        toast('读取剪贴板被浏览器拒绝，请手动粘贴', 'warning');
-                    }
-                },
-            }) : null,
-        ]),
+        modalHeader(title, null),
         area,
-        el('div', { class: 'stam-modal-foot' }, [
-            el('button', { class: 'stam-btn', text: '关闭', onclick: function () { closeModal(mask); } }),
-            onConfirm ? el('button', {
-                class: 'stam-btn stam-primary', text: '导入',
-                onclick: function () {
-                    const ok = onConfirm(area.value);
-                    if (ok !== false) closeModal(mask);
-                },
-            }) : null,
+        el('div', { class: 'stam-row' }, [
+            onConfirm ? iconBtn('paste', '粘贴', async function () {
+                try {
+                    const value = await navigator.clipboard.readText();
+                    if (value) area.value = value;
+                } catch (e) {
+                    toast('无法读取剪贴板', 'warning');
+                }
+            }) : el('span'),
+            el('div', { class: 'stam-hd-actions' }, [
+                iconBtn('check', '确定', function () {
+                    if (onConfirm && onConfirm(area.value) === false) return;
+                    closeModal(mask);
+                }, true),
+            ]),
         ]),
     ]);
+
+    const closeBtn = mask.querySelector('.stam-modal-hd .stam-icon');
+    if (closeBtn) closeBtn.onclick = function () { closeModal(mask); };
+
     setTimeout(function () {
         try { area.focus(); area.select(); } catch (e) { }
     }, 30);
@@ -3265,71 +2792,80 @@ function openTextDialog(title, text, onConfirm) {
  * 启动与对外接口
  * ============================================================ */
 
-let bootObserver = null;
+let drawerObserver = null;
+let nativeObserver = null;
 let wandMenuNode = null;
-let isBooting = false;
+let booting = false;
 
 function boot() {
-    if (isBooting) return;
-    isBooting = true;
+    if (booting) return;
+    booting = true;
 
     injectStyles();
-    installFetchHook();
+    installMeter();
 
-    waitFor(function () { return !!nativeApiRoot(); }, 30000, 150).then(function (ok) {
-        if (!ok) {
-            console.error('[ST-API] 等待酒馆 API 面板超时，插件未启用');
-            isBooting = false;
+    waitFor(function () { return !!nativeApiRoot(); }, 30000, 150).then(function (ready) {
+        booting = false;
+        if (!ready) {
+            console.error('[ST-API] 未找到酒馆 API 设置区，脚本未启用');
             return;
         }
         try {
-            mountPanel();
+            if (getState().settings.uiEnabled) mountPanel();
+            else revealNativeSettings();
             ensureActiveChannelApplied();
-            watchPanelExists();
+            watchDrawer();
+            watchNativeChildren();
             addWandMenuItem();
         } catch (e) {
-            console.error('[ST-API] 挂载面板时出错', e);
+            console.error('[ST-API] 初始化界面失败', e);
+            revealNativeSettings();
         }
         exposeAPI();
-        isBooting = false;
-        addLog('API 管理器已启动（构建 ' + BUILD_HASH + '）', 'info');
     });
 }
 
-/** 启动时把当前渠道写回原生设置，保证刷新后状态一致 */
+/** 启动时把当前渠道写回原生设置 */
 function ensureActiveChannelApplied() {
-    const settings = getState().settings;
-    if (settings.autoApply === false) return;
-    const ch = getActiveChannel();
-    if (!ch) return;
-    if (nativeMatches(ch)) return;
-    applyChannel(ch);
+    if (!getState().settings.autoApply) return;
+    const channel = getActiveChannel();
+    if (!channel) return;
+    if (nativeMatches(channel)) return;
+    applyChannel(channel);
 }
 
-/** 原生面板被酒馆重绘时重新挂载 */
-function watchPanelExists() {
-    if (bootObserver) return;
+/** 抽屉打开时才渲染，关闭时不做任何 DOM 工作 */
+function watchDrawer() {
     const root = nativeApiRoot();
-    if (!root) return;
+    if (!root || drawerObserver) return;
     const Observer = hostWin().MutationObserver;
     if (!Observer) return;
-    let scheduled = false;
-    const raf = hostWin().requestAnimationFrame || function (fn) { setTimeout(fn, 16); };
-    bootObserver = new Observer(function () {
-        if (scheduled) return;
-        scheduled = true;
-        raf(function () {
-            scheduled = false;
-            if (!uiState.mounted) return;
-            if (!$('#' + APP.PANEL_ID) && nativeApiRoot()) renderPanel();
-        });
+    drawerObserver = new Observer(function () {
+        if (!ui.mounted) return;
+        if (isDrawerOpen() && ui.dirty) onDrawerOpened();
     });
-    try {
-        bootObserver.observe(root, { childList: true });
-    } catch (e) { }
+    drawerObserver.observe(root, { attributes: true, attributeFilter: ['class'] });
 }
 
-/** 在魔棒扩展菜单里加一个入口 */
+/** 酒馆自己往原生区插入新节点时，同样隐藏掉 */
+function watchNativeChildren() {
+    const root = nativeApiRoot();
+    if (!root || nativeObserver) return;
+    const Observer = hostWin().MutationObserver;
+    if (!Observer) return;
+    nativeObserver = new Observer(function (records) {
+        if (!ui.mounted || !getState().settings.uiEnabled) return;
+        for (const record of records) {
+            for (const node of record.addedNodes) {
+                if (node.nodeType !== 1 || node.id === APP.PANEL_ID) continue;
+                node.classList.add(NATIVE_LOCK_CLASS);
+            }
+        }
+    });
+    nativeObserver.observe(root, { childList: true });
+}
+
+/** 魔棒菜单入口 */
 function addWandMenuItem() {
     const doc = hostDoc();
     const menu = doc.getElementById('extensionsMenu');
@@ -3342,11 +2878,8 @@ function addWandMenuItem() {
             const toggle = doc.querySelector('#sys-settings-button .drawer-toggle');
             if (toggle) toggle.click();
             setTimeout(function () {
-                const panel = $('#' + APP.PANEL_ID);
-                if (panel && panel.scrollIntoView) {
-                    try { panel.scrollIntoView({ block: 'start' }); } catch (e) { }
-                }
-                notifyUI('open');
+                if (!ui.mounted && getState().settings.uiEnabled) mountPanel();
+                renderPanel();
             }, 260);
         },
     }, [
@@ -3354,16 +2887,6 @@ function addWandMenuItem() {
         el('span', { text: 'API 管理器' }),
     ]);
     menu.appendChild(wandMenuNode);
-}
-
-/* ---------------- 事件广播 ---------------- */
-
-function emitHostEvent(name, detail) {
-    try {
-        const Ctor = hostWin().CustomEvent;
-        if (!Ctor) return;
-        hostDoc().dispatchEvent(new Ctor('stam:' + name, { detail: detail }));
-    } catch (e) { }
 }
 
 /* ---------------- 对外接口 ---------------- */
@@ -3381,55 +2904,41 @@ function exposeAPI() {
         stats: function () { return deepClone(getState().stats); },
 
         switchChannel: function (id) {
-            const ch = getChannel(id) || getChannels().find(function (c) { return c.name === id; });
-            if (!ch) return { ok: false, error: '渠道不存在' };
-            switchToChannel(ch);
-            return { ok: true, channel: deepClone(ch) };
+            const channel = getChannel(id) || getChannels().find(function (item) { return item.name === id; });
+            if (!channel) return { ok: false, error: '渠道不存在' };
+            switchToChannel(channel);
+            return { ok: true };
         },
         createChannel: function (providerKey) { return createChannel(providerKey); },
         saveChannel: function (channel) { return upsertChannel(channel); },
-        removeChannel: function (id) { removeChannel(id); renderPanel(); },
+        removeChannel: function (id) { removeChannel(id); notifyChannels(); },
         openEditor: function (id) { openChannelEditor(id ? getChannel(id) : null); },
 
         probe: function (id) {
-            const ch = getChannel(id) || getActiveChannel();
-            if (!ch) return Promise.resolve({ ok: false, error: '没有渠道' });
-            return probeChannel(ch, resolveActiveKey(ch)).then(function (r) {
-                applyProbeResult(ch, r);
-                renderPanel();
-                return r;
-            });
-        },
-        testMessage: function (id) {
-            const ch = getChannel(id) || getActiveChannel();
-            if (!ch) return Promise.resolve({ ok: false, error: '没有渠道' });
-            return testMessage(ch, resolveActiveKey(ch));
-        },
-
-        listSecrets: function (providerKey) {
-            const p = PROVIDER_MAP[providerKey];
-            return p && p.secret ? listSecrets(p.secret) : Promise.resolve([]);
-        },
-        addSecret: function (providerKey, value, label) {
-            const p = PROVIDER_MAP[providerKey];
-            return p && p.secret ? addSecret(p.secret, value, label) : Promise.resolve(null);
+            const channel = getChannel(id) || getActiveChannel();
+            if (!channel) return Promise.resolve({ ok: false, error: '没有渠道' });
+            return probeChannel(channel, resolveActiveKey(channel));
         },
 
         exportConfig: exportConfig,
         importConfig: importConfig,
         resetStats: function () {
-            const s = getState();
-            s.stats = deepClone(DEFAULT_STATE.stats);
+            getState().stats = deepClone(DEFAULT_STATE.stats);
             saveState(true);
-            renderPanel();
+            notifyStats();
         },
 
-        openPanel: function () {
-            const toggle = hostDoc().querySelector('#sys-settings-button .drawer-toggle');
-            if (toggle) toggle.click();
-            setTimeout(function () { mountPanel(); }, 220);
+        setUiEnabled: function (enabled) {
+            const settings = getState().settings;
+            if (settings.uiEnabled === !!enabled) return;
+            toggleUi();
         },
-        refresh: function () { refreshCtx(); renderPanel(); },
+        revealNative: function () { return revealNativeSettings(); },
+        remount: function () { return mountPanel(); },
+        checkUpdate: function () {
+            const reload = hostWin().STAPIHotReload;
+            return typeof reload === 'function' ? reload() : Promise.resolve({ status: 'local' });
+        },
 
         native: {
             get settings() { return chatSettings(); },
@@ -3438,14 +2947,10 @@ function exposeAPI() {
             applyChannel: applyChannel,
         },
 
-        // 应急出口（界面上没有入口，只在控制台用）
-        revealNative: function () { return revealNativeSettings(); },
-        remount: function () { mountPanel(); return true; },
-
         on: function (name, handler) {
-            const fn = function (e) { handler(e.detail); };
-            hostDoc().addEventListener('stam:' + name, fn);
-            return function () { hostDoc().removeEventListener('stam:' + name, fn); };
+            const listener = function (event) { handler(event.detail); };
+            hostDoc().addEventListener('stam:' + name, listener);
+            return function () { hostDoc().removeEventListener('stam:' + name, listener); };
         },
     };
     win.STAPIManager = api;
@@ -3455,13 +2960,13 @@ function exposeAPI() {
 /* ---------------- 清理 ---------------- */
 
 function cleanup() {
-    try { uninstallFetchHook(); } catch (e) { }
-    try { if (bootObserver) bootObserver.disconnect(); } catch (e) { }
-    bootObserver = null;
+    try { uninstallMeter(); } catch (e) { }
+    try { if (drawerObserver) drawerObserver.disconnect(); } catch (e) { }
+    try { if (nativeObserver) nativeObserver.disconnect(); } catch (e) { }
+    drawerObserver = null;
+    nativeObserver = null;
     try { unmountPanel(); } catch (e) { }
-    try {
-        while (openModals.length) closeModal(openModals[0]);
-    } catch (e) { }
+    try { while (openModals.length) closeModal(openModals[0]); } catch (e) { }
     try {
         if (wandMenuNode && wandMenuNode.parentNode) wandMenuNode.parentNode.removeChild(wandMenuNode);
     } catch (e) { }
@@ -3470,8 +2975,9 @@ function cleanup() {
         const style = hostDoc().getElementById(APP.STYLE_ID);
         if (style && style.parentNode) style.parentNode.removeChild(style);
     } catch (e) { }
-    uiState.mounted = false;
-    isBooting = false;
+    try { revealNativeSettings(); } catch (e) { }
+    ui.mounted = false;
+    booting = false;
 }
 
 /* ---------------- 入口 ---------------- */
@@ -3494,7 +3000,7 @@ function cleanup() {
         hostWin().addEventListener('beforeunload', flushState);
     } catch (e) { }
 
-    console.log('%c[ST-API] API 管理器 %s 已加载', 'color:#6aa9ff', APP.version);
+    console.log('[ST-API] API 管理器 ' + APP.version + ' 已加载');
 })();
 
 

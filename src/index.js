@@ -2,71 +2,80 @@
  * 启动与对外接口
  * ============================================================ */
 
-let bootObserver = null;
+let drawerObserver = null;
+let nativeObserver = null;
 let wandMenuNode = null;
-let isBooting = false;
+let booting = false;
 
 function boot() {
-    if (isBooting) return;
-    isBooting = true;
+    if (booting) return;
+    booting = true;
 
     injectStyles();
-    installFetchHook();
+    installMeter();
 
-    waitFor(function () { return !!nativeApiRoot(); }, 30000, 150).then(function (ok) {
-        if (!ok) {
-            console.error('[ST-API] 等待酒馆 API 面板超时，插件未启用');
-            isBooting = false;
+    waitFor(function () { return !!nativeApiRoot(); }, 30000, 150).then(function (ready) {
+        booting = false;
+        if (!ready) {
+            console.error('[ST-API] 未找到酒馆 API 设置区，脚本未启用');
             return;
         }
         try {
-            mountPanel();
+            if (getState().settings.uiEnabled) mountPanel();
+            else revealNativeSettings();
             ensureActiveChannelApplied();
-            watchPanelExists();
+            watchDrawer();
+            watchNativeChildren();
             addWandMenuItem();
         } catch (e) {
-            console.error('[ST-API] 挂载面板时出错', e);
+            console.error('[ST-API] 初始化界面失败', e);
+            revealNativeSettings();
         }
         exposeAPI();
-        isBooting = false;
-        addLog('API 管理器已启动（构建 ' + BUILD_HASH + '）', 'info');
     });
 }
 
-/** 启动时把当前渠道写回原生设置，保证刷新后状态一致 */
+/** 启动时把当前渠道写回原生设置 */
 function ensureActiveChannelApplied() {
-    const settings = getState().settings;
-    if (settings.autoApply === false) return;
-    const ch = getActiveChannel();
-    if (!ch) return;
-    if (nativeMatches(ch)) return;
-    applyChannel(ch);
+    if (!getState().settings.autoApply) return;
+    const channel = getActiveChannel();
+    if (!channel) return;
+    if (nativeMatches(channel)) return;
+    applyChannel(channel);
 }
 
-/** 原生面板被酒馆重绘时重新挂载 */
-function watchPanelExists() {
-    if (bootObserver) return;
+/** 抽屉打开时才渲染，关闭时不做任何 DOM 工作 */
+function watchDrawer() {
     const root = nativeApiRoot();
-    if (!root) return;
+    if (!root || drawerObserver) return;
     const Observer = hostWin().MutationObserver;
     if (!Observer) return;
-    let scheduled = false;
-    const raf = hostWin().requestAnimationFrame || function (fn) { setTimeout(fn, 16); };
-    bootObserver = new Observer(function () {
-        if (scheduled) return;
-        scheduled = true;
-        raf(function () {
-            scheduled = false;
-            if (!uiState.mounted) return;
-            if (!$('#' + APP.PANEL_ID) && nativeApiRoot()) renderPanel();
-        });
+    drawerObserver = new Observer(function () {
+        if (!ui.mounted) return;
+        if (isDrawerOpen() && ui.dirty) onDrawerOpened();
     });
-    try {
-        bootObserver.observe(root, { childList: true });
-    } catch (e) { }
+    drawerObserver.observe(root, { attributes: true, attributeFilter: ['class'] });
 }
 
-/** 在魔棒扩展菜单里加一个入口 */
+/** 酒馆自己往原生区插入新节点时，同样隐藏掉 */
+function watchNativeChildren() {
+    const root = nativeApiRoot();
+    if (!root || nativeObserver) return;
+    const Observer = hostWin().MutationObserver;
+    if (!Observer) return;
+    nativeObserver = new Observer(function (records) {
+        if (!ui.mounted || !getState().settings.uiEnabled) return;
+        for (const record of records) {
+            for (const node of record.addedNodes) {
+                if (node.nodeType !== 1 || node.id === APP.PANEL_ID) continue;
+                node.classList.add(NATIVE_LOCK_CLASS);
+            }
+        }
+    });
+    nativeObserver.observe(root, { childList: true });
+}
+
+/** 魔棒菜单入口 */
 function addWandMenuItem() {
     const doc = hostDoc();
     const menu = doc.getElementById('extensionsMenu');
@@ -79,11 +88,8 @@ function addWandMenuItem() {
             const toggle = doc.querySelector('#sys-settings-button .drawer-toggle');
             if (toggle) toggle.click();
             setTimeout(function () {
-                const panel = $('#' + APP.PANEL_ID);
-                if (panel && panel.scrollIntoView) {
-                    try { panel.scrollIntoView({ block: 'start' }); } catch (e) { }
-                }
-                notifyUI('open');
+                if (!ui.mounted && getState().settings.uiEnabled) mountPanel();
+                renderPanel();
             }, 260);
         },
     }, [
@@ -91,16 +97,6 @@ function addWandMenuItem() {
         el('span', { text: 'API 管理器' }),
     ]);
     menu.appendChild(wandMenuNode);
-}
-
-/* ---------------- 事件广播 ---------------- */
-
-function emitHostEvent(name, detail) {
-    try {
-        const Ctor = hostWin().CustomEvent;
-        if (!Ctor) return;
-        hostDoc().dispatchEvent(new Ctor('stam:' + name, { detail: detail }));
-    } catch (e) { }
 }
 
 /* ---------------- 对外接口 ---------------- */
@@ -118,55 +114,41 @@ function exposeAPI() {
         stats: function () { return deepClone(getState().stats); },
 
         switchChannel: function (id) {
-            const ch = getChannel(id) || getChannels().find(function (c) { return c.name === id; });
-            if (!ch) return { ok: false, error: '渠道不存在' };
-            switchToChannel(ch);
-            return { ok: true, channel: deepClone(ch) };
+            const channel = getChannel(id) || getChannels().find(function (item) { return item.name === id; });
+            if (!channel) return { ok: false, error: '渠道不存在' };
+            switchToChannel(channel);
+            return { ok: true };
         },
         createChannel: function (providerKey) { return createChannel(providerKey); },
         saveChannel: function (channel) { return upsertChannel(channel); },
-        removeChannel: function (id) { removeChannel(id); renderPanel(); },
+        removeChannel: function (id) { removeChannel(id); notifyChannels(); },
         openEditor: function (id) { openChannelEditor(id ? getChannel(id) : null); },
 
         probe: function (id) {
-            const ch = getChannel(id) || getActiveChannel();
-            if (!ch) return Promise.resolve({ ok: false, error: '没有渠道' });
-            return probeChannel(ch, resolveActiveKey(ch)).then(function (r) {
-                applyProbeResult(ch, r);
-                renderPanel();
-                return r;
-            });
-        },
-        testMessage: function (id) {
-            const ch = getChannel(id) || getActiveChannel();
-            if (!ch) return Promise.resolve({ ok: false, error: '没有渠道' });
-            return testMessage(ch, resolveActiveKey(ch));
-        },
-
-        listSecrets: function (providerKey) {
-            const p = PROVIDER_MAP[providerKey];
-            return p && p.secret ? listSecrets(p.secret) : Promise.resolve([]);
-        },
-        addSecret: function (providerKey, value, label) {
-            const p = PROVIDER_MAP[providerKey];
-            return p && p.secret ? addSecret(p.secret, value, label) : Promise.resolve(null);
+            const channel = getChannel(id) || getActiveChannel();
+            if (!channel) return Promise.resolve({ ok: false, error: '没有渠道' });
+            return probeChannel(channel, resolveActiveKey(channel));
         },
 
         exportConfig: exportConfig,
         importConfig: importConfig,
         resetStats: function () {
-            const s = getState();
-            s.stats = deepClone(DEFAULT_STATE.stats);
+            getState().stats = deepClone(DEFAULT_STATE.stats);
             saveState(true);
-            renderPanel();
+            notifyStats();
         },
 
-        openPanel: function () {
-            const toggle = hostDoc().querySelector('#sys-settings-button .drawer-toggle');
-            if (toggle) toggle.click();
-            setTimeout(function () { mountPanel(); }, 220);
+        setUiEnabled: function (enabled) {
+            const settings = getState().settings;
+            if (settings.uiEnabled === !!enabled) return;
+            toggleUi();
         },
-        refresh: function () { refreshCtx(); renderPanel(); },
+        revealNative: function () { return revealNativeSettings(); },
+        remount: function () { return mountPanel(); },
+        checkUpdate: function () {
+            const reload = hostWin().STAPIHotReload;
+            return typeof reload === 'function' ? reload() : Promise.resolve({ status: 'local' });
+        },
 
         native: {
             get settings() { return chatSettings(); },
@@ -175,14 +157,10 @@ function exposeAPI() {
             applyChannel: applyChannel,
         },
 
-        // 应急出口（界面上没有入口，只在控制台用）
-        revealNative: function () { return revealNativeSettings(); },
-        remount: function () { mountPanel(); return true; },
-
         on: function (name, handler) {
-            const fn = function (e) { handler(e.detail); };
-            hostDoc().addEventListener('stam:' + name, fn);
-            return function () { hostDoc().removeEventListener('stam:' + name, fn); };
+            const listener = function (event) { handler(event.detail); };
+            hostDoc().addEventListener('stam:' + name, listener);
+            return function () { hostDoc().removeEventListener('stam:' + name, listener); };
         },
     };
     win.STAPIManager = api;
@@ -192,13 +170,13 @@ function exposeAPI() {
 /* ---------------- 清理 ---------------- */
 
 function cleanup() {
-    try { uninstallFetchHook(); } catch (e) { }
-    try { if (bootObserver) bootObserver.disconnect(); } catch (e) { }
-    bootObserver = null;
+    try { uninstallMeter(); } catch (e) { }
+    try { if (drawerObserver) drawerObserver.disconnect(); } catch (e) { }
+    try { if (nativeObserver) nativeObserver.disconnect(); } catch (e) { }
+    drawerObserver = null;
+    nativeObserver = null;
     try { unmountPanel(); } catch (e) { }
-    try {
-        while (openModals.length) closeModal(openModals[0]);
-    } catch (e) { }
+    try { while (openModals.length) closeModal(openModals[0]); } catch (e) { }
     try {
         if (wandMenuNode && wandMenuNode.parentNode) wandMenuNode.parentNode.removeChild(wandMenuNode);
     } catch (e) { }
@@ -207,8 +185,9 @@ function cleanup() {
         const style = hostDoc().getElementById(APP.STYLE_ID);
         if (style && style.parentNode) style.parentNode.removeChild(style);
     } catch (e) { }
-    uiState.mounted = false;
-    isBooting = false;
+    try { revealNativeSettings(); } catch (e) { }
+    ui.mounted = false;
+    booting = false;
 }
 
 /* ---------------- 入口 ---------------- */
@@ -231,5 +210,5 @@ function cleanup() {
         hostWin().addEventListener('beforeunload', flushState);
     } catch (e) { }
 
-    console.log('%c[ST-API] API 管理器 %s 已加载', 'color:#6aa9ff', APP.version);
+    console.log('[ST-API] API 管理器 ' + APP.version + ' 已加载');
 })();

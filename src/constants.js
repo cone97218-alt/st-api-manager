@@ -7,7 +7,7 @@ const APP = {
     id: 'st-api-manager',
     name: 'API 管理器',
     short: 'API',
-    version: '1.0.0',
+    version: '1.1.0',
     // 本地存储键
     LS_STATE: 'st_api_manager_state_v1',
     LS_MIGRATED: 'st_api_manager_migrated_v1',
@@ -31,7 +31,7 @@ const APP = {
  */
 const PROVIDERS = [
     {
-        key: 'custom', label: '自定义（OpenAI 兼容）', group: '通用',
+        key: 'custom', label: '自定义', group: '通用',
         secret: 'api_key_custom', modelField: 'custom_model', modelSelect: '#custom_model_id',
         url: { field: 'custom_url', label: 'API 地址', placeholder: 'https://api.example.com/v1' },
         proxy: true, probe: true, editableModels: true,
@@ -43,13 +43,13 @@ const PROVIDERS = [
         url: null, proxy: true, probe: true,
     },
     {
-        key: 'claude', label: 'Claude（Anthropic）', group: '官方',
+        key: 'claude', label: 'Claude', group: '官方',
         secret: 'api_key_claude', modelField: 'claude_model', modelSelect: '#model_claude_select',
         url: null, proxy: true, probe: false,
         hint: '官方接口不支持自动列模型，测试需发一条真实消息',
     },
     {
-        key: 'makersuite', label: 'Google AI Studio（Gemini）', group: '官方',
+        key: 'makersuite', label: 'Gemini', group: '官方',
         secret: 'api_key_makersuite', modelField: 'google_model', modelSelect: '#model_google_select',
         url: null, proxy: true, probe: true,
     },
@@ -75,7 +75,7 @@ const PROVIDERS = [
         url: null, proxy: true, probe: true,
     },
     {
-        key: 'xai', label: 'xAI（Grok）', group: '官方',
+        key: 'xai', label: 'xAI', group: '官方',
         secret: 'api_key_xai', modelField: 'xai_model', modelSelect: '#model_xai_select',
         url: null, proxy: true, probe: true,
     },
@@ -90,17 +90,17 @@ const PROVIDERS = [
         url: null, proxy: true, probe: true,
     },
     {
-        key: 'siliconflow', label: 'SiliconFlow（硅基流动）', group: '第三方',
+        key: 'siliconflow', label: 'SiliconFlow', group: '第三方',
         secret: 'api_key_siliconflow', modelField: 'siliconflow_model', modelSelect: '#model_siliconflow_select',
         url: null, proxy: true, probe: true,
     },
     {
-        key: 'moonshot', label: 'Moonshot AI（Kimi）', group: '第三方',
+        key: 'moonshot', label: 'Moonshot', group: '第三方',
         secret: 'api_key_moonshot', modelField: 'moonshot_model', modelSelect: '#model_moonshot_select',
         url: null, proxy: true, probe: true,
     },
     {
-        key: 'zai', label: 'Z.AI（GLM）', group: '第三方',
+        key: 'zai', label: 'Z.AI', group: '第三方',
         secret: 'api_key_zai', modelField: 'zai_model', modelSelect: '#model_zai_select',
         url: null, proxy: true, probe: false,
     },
@@ -185,22 +185,13 @@ const DEFAULT_PRICES = {
 };
 
 const DEFAULT_STATE = {
-    version: 1,
+    version: 2,
     channels: [],
     activeChannelId: '',
     settings: {
-        enabled: true,              // 接管原生面板
-        failover: true,             // 失败自动切换
-        rotateOn429: true,
-        rotateOn401: true,
-        rotateOn5xx: true,
-        maxAttempts: 3,
-        retryDelayMs: 800,
-        keyCooldownMs: 60000,       // 失败的 key 冷却多久
-        channelCooldownMs: 120000,  // 渠道整体失败后的冷却
-        toastOnFailover: true,
-        statsEnabled: true,
-        autoApply: true,            // 启动时把当前渠道写回原生设置
+        uiEnabled: true,      // 界面优化：开=接管，关=还原原生
+        statsEnabled: true,   // 只读用量统计
+        autoApply: true,      // 启动时把当前渠道写回原生设置
     },
     stats: {
         days: {},        // 'YYYY-MM-DD' -> { requests, prompt, completion, cost, byModel: {}, byChannel: {} }
@@ -208,7 +199,7 @@ const DEFAULT_STATE = {
         totals: { requests: 0, prompt: 0, completion: 0, cost: 0 },
     },
     prices: {},          // 用户自定义模型价格 { modelSubstring: {in,out} }
-    logs: [],            // 面板内操作/故障日志（最多 120 条）
+    logs: [],            // 面板内操作日志（最多 60 条）
 };
 
 // 失败归类：决定「换 key」还是「换渠道」

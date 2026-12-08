@@ -19,7 +19,7 @@ const MODULE_ORDER = [
     'store.js',
     'native.js',
     'probe.js',
-    'inject.js',
+    'meter.js',
     'ui-styles.js',
     'ui-panel.js',
     'ui-editor.js',

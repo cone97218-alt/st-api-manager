@@ -170,8 +170,10 @@ check('summarizeDays 返回 N 天且按时间升序', () => {
 check('DEFAULT_STATE 结构完整', () => {
     ok(Array.isArray(DEFAULT_STATE.channels));
     ok(typeof DEFAULT_STATE.settings === 'object');
+    ok(DEFAULT_STATE.settings.uiEnabled === true);
+    ok(DEFAULT_STATE.settings.statsEnabled === true);
     ok(typeof DEFAULT_STATE.stats === 'object');
-    ok(DEFAULT_STATE.settings.maxAttempts >= 1);
+    ok(DEFAULT_STATE.version >= 2);
 });
 
 let failed = 0;

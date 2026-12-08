@@ -2,6 +2,8 @@
 
 > 依据 SillyTavern **1.19.1** 源码实读（`public/index.html`、`public/scripts/openai.js`、`secrets.js`、`textgen-models.js`），
 > 逐条标注「原生功能 → 现在在哪里 / 是否保留」。完整行号见 `research/ui.md`。
+>
+> 注：从 v1.1.0 起，故障转移与密钥轮换暂停（与其它扩展重叠）；界面改为图标化紧凑版，原生设置区整块隐藏（可在设置里关闭「界面优化」还原）。
 
 ---
 

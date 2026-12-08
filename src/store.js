@@ -20,12 +20,18 @@ function normalizeState(raw) {
     const base = defaultState();
     if (!raw || typeof raw !== 'object') return base;
     const out = Object.assign(base, raw);
-    out.settings = Object.assign(base.settings, raw.settings || {});
+    // 只接受已知设置项，避免旧版本的键残留
+    const settings = {};
+    for (const key of Object.keys(base.settings)) {
+        settings[key] = raw.settings && raw.settings[key] !== undefined ? raw.settings[key] : base.settings[key];
+    }
+    out.settings = settings;
     out.stats = Object.assign(base.stats, raw.stats || {});
     out.prices = Object.assign({}, raw.prices || {});
     out.channels = Array.isArray(raw.channels) ? raw.channels.map(normalizeChannel).filter(Boolean) : [];
-    out.logs = Array.isArray(raw.logs) ? raw.logs.slice(0, 120) : [];
+    out.logs = Array.isArray(raw.logs) ? raw.logs.slice(0, 60) : [];
     out.activeChannelId = typeof raw.activeChannelId === 'string' ? raw.activeChannelId : '';
+    out.version = base.version;
     return out;
 }
 
@@ -194,24 +200,12 @@ function recordUsage(entry) {
 }
 
 function recordFailover(channelId, keyId, reason) {
-    const ch = getChannel(channelId);
-    if (!ch) return;
-    ch.stats.fail = (ch.stats.fail || 0) + 1;
-    ch.lastError = reason || '';
-    if (keyId) {
-        const key = ch.keys.find(function (k) { return k.id === keyId; });
-        if (key) {
-            key.failCount = (key.failCount || 0) + 1;
-            key.cooldownUntil = Date.now() + (getState().settings.keyCooldownMs || 60000);
-        }
-    }
-    saveState();
+    // 故障转移已暂停（与其它扩展功能重叠，后续合并），保留占位避免调用方报错
 }
 
 function markChannelCooldown(channelId, reason) {
     const ch = getChannel(channelId);
     if (!ch) return;
-    ch.cooldownUntil = Date.now() + (getState().settings.channelCooldownMs || 120000);
     ch.lastError = reason || '';
     saveState();
 }
@@ -230,7 +224,7 @@ function markChannelOk(channelId, latency) {
 function addLog(message, level) {
     const s = getState();
     s.logs.unshift({ ts: Date.now(), msg: String(message), level: level || 'info' });
-    if (s.logs.length > 120) s.logs.length = 120;
+    if (s.logs.length > 60) s.logs.length = 60;
     saveState();
 }
 

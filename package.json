@@ -1,9 +1,10 @@
 {
   "name": "st-api-manager",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "SillyTavern / 酒馆助手 的 API 管理器：接管原生 API 面板 + 多密钥轮换 + 多渠道故障转移 + 用量统计",
+  "description": "SillyTavern / 酒馆助手 的 API 管理器：接管原生 API 设置页、渠道与密钥管理、只读用量统计",
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node scripts/test-logic.mjs"
-  }}
+  }
+}

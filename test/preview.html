@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>预览</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #1b1b21; color: #e6e6e6; font-family: "Segoe UI", system-ui, sans-serif; }
+  #rm_api_block {
+    width: 100%; max-width: 420px; margin: 10px auto; padding: 10px 12px 14px;
+    background: linear-gradient(180deg, #26262e, #22222a);
+    border: 1px solid #3a3a44; border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.35);
+  }
+  #openai_api, #main-API-selector-block, #connection-profiles-block, #title_api, #viewSecrets { color: #ccc; }
+  #extensionsMenu { display: none; }
+  .flex-container { display: flex; }
+</style>
+</head>
+<body>
+<div id="chat"></div>
+<div id="API-status-top" class="drawer-icon"><i class="fa-solid fa-plug"></i></div>
+<div id="sys-settings-button" class="drawer openDrawer"><div class="drawer-toggle"></div></div>
+<div id="extensionsMenu"></div>
+
+<div id="rm_api_block" class="drawer-content openDrawer">
+  <h3 id="title_api">API</h3>
+  <div class="flex-container flexFlowColumn">
+    <div id="main-API-selector-block"><select id="main_api"><option value="openai">Chat Completion</option></select></div>
+    <div id="openai_api"><select id="chat_completion_source"><option value="custom">Custom</option></select>
+      <input id="openai_reverse_proxy" /><input id="openai_proxy_access_key" />
+      <input id="custom_api_url_text" /><input id="custom_model_id" />
+      <select id="model_openai_select"></select><select id="model_claude_select"></select></div>
+  </div>
+  <div id="connection-profiles-block">API 连接配置</div>
+  <label><input id="auto-connect-checkbox" type="checkbox" />自动连接</label>
+  <a id="viewSecrets" href="#">查看隐藏的 API 密钥</a>
+</div>
+
+<script>
+const oai = {
+  chat_completion_source: 'custom', custom_model: 'gpt-4o-mini',
+  custom_url: 'https://api.example.com/v1', openai_model: 'gpt-4o',
+  claude_model: 'claude-sonnet-4-5', reverse_proxy: '', proxy_password: '',
+};
+window.SillyTavern = { getContext() { return {
+  chatCompletionSettings: oai, textCompletionSettings: {}, powerUserSettings: {},
+  saveSettingsDebounced() {}, getRequestHeaders() { return {}; },
+  eventSource: { on() {}, removeListener() {} }, eventTypes: {}, isMobile() { return false; },
+  ChatCompletionService: { createRequestData: (d) => d, sendRequest: async () => ({ content: 'ok' }) },
+}; } };
+window.toastr = { info() {}, success() {}, warning() {}, error() {} };
+window.fetch = async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+const now = Date.now();
+const day = (offset) => {
+  const d = new Date(now - offset * 86400000);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+};
+const stats = { days: {}, recent: [], totals: { requests: 0, prompt: 0, completion: 0, cost: 0 } };
+for (const [off, requests, prompt, completion] of [[4, 3, 9000, 3000], [3, 6, 18000, 7000], [2, 4, 12000, 5000], [1, 8, 26000, 11000], [0, 5, 15000, 6000]]) {
+  const cost = prompt / 1e6 * 0.15 + completion / 1e6 * 0.6;
+  stats.days[day(off)] = { requests, prompt, completion, cost, byModel: {}, byChannel: {} };
+  stats.totals.requests += requests;
+  stats.totals.prompt += prompt;
+  stats.totals.completion += completion;
+  stats.totals.cost += cost;
+  stats.recent.push({ ts: now - off * 3600000, model: 'gpt-4o-mini', channelId: 'c1', prompt, completion, cost, ok: true });
+}
+localStorage.setItem('st_api_manager_state_v1', JSON.stringify({
+  version: 2,
+  activeChannelId: 'c1',
+  channels: [
+    { id: 'c1', name: '中转 A', provider: 'custom', baseUrl: 'https://api.example.com/v1', model: 'gpt-4o-mini', keyMode: 'secret', keys: [], enabled: true, lastOkAt: now - 60000, latency: 420 },
+    { id: 'c2', name: 'Claude 官方', provider: 'claude', baseUrl: '', model: 'claude-sonnet-4-5', keyMode: 'secret', keys: [], enabled: true, lastOkAt: now - 7200000, latency: 900 },
+    { id: 'c3', name: 'DeepSeek', provider: 'deepseek', baseUrl: '', model: 'deepseek-chat', keyMode: 'secret', keys: [], enabled: false, latency: 0 },
+  ],
+  settings: { uiEnabled: true, statsEnabled: true, autoApply: true },
+  stats, prices: {}, logs: [],
+}));
+</script>
+
+<script src="../dist/st-api-manager.js"></script>
+<script>
+setTimeout(function () {
+  const params = new URLSearchParams(location.search);
+  const panel = document.getElementById('stam-panel');
+  const tab = params.get('tab');
+  if (tab && panel) {
+    const button = panel.querySelector('[data-tab="' + tab + '"]');
+    if (button) button.click();
+  }
+  if (params.get('modal') && window.STAPIManager) window.STAPIManager.openEditor('c1');
+  if (params.get('rects')) {
+    const r = (sel) => { const n = document.querySelector(sel); if (!n) return null; const b = n.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.width), Math.round(b.height)]; };
+    document.title = JSON.stringify({
+      body: r('body'), root: r('#rm_api_block'), panel: r('#stam-panel'),
+      item: r('.stam-item'), icon: r('.stam-icon'), vw: innerWidth,
+    });
+  }
+}, 400);
+</script>
+</body>
+</html>
